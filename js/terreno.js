@@ -101,3 +101,33 @@ export async function sugerirLugares(q, signal, n = 8) {
   });
 }
 export async function buscarLugar(q) { return (await sugerirLugares(q, undefined, 1))[0] ?? null; }
+
+// Agua operativa (I5): hidrantes, tanques, vertientes, reservas y cursos de agua de OSM dentro del
+// área cargada, para planificar líneas de manguera y abastecimiento. Query chico (nodos con tags),
+// espejos con rebote como el de coberturas; el SW lo cachea igual que el resto.
+export async function pedirAguas(G) {
+  const bb = `${G.s},${G.w},${G.n},${G.e}`;
+  const q = `[out:json][timeout:15];(node["emergency"="fire_hydrant"](${bb});node["man_made"="water_tank"](${bb});node["natural"="spring"](${bb});node["watering_place"](${bb});node["emergency"="water_reservoir"](${bb});node["amenity"="drinking_water"](${bb});way["waterway"~"^(stream|river|canal)$"](${bb}););out center tags 200;`;
+  const nombreDe = t => t.ref ? `Hidrante ${t.ref}` : 'Hidrante contra incendio';
+  for (const u of OVP) {
+    try {
+      const r = await fetch(`${u}?data=${encodeURIComponent(q)}`);
+      if (!r.ok) continue;
+      const j = await r.json(), out = [];
+      for (const e of j.elements ?? []) {
+        const t = e.tags ?? {};
+        const pos = e.type === 'node' ? { lat: e.lat, lng: e.lon } : { lat: e.center?.lat, lng: e.center?.lon };
+        if (pos.lat == null) continue;
+        if (t.emergency === 'fire_hydrant' || t.fire_hydrant) out.push({ tipo: 'hidrante', nombre: nombreDe(t), detalle: 'Válido solo donde la red de agua lo respalda.', lat: pos.lat, lng: pos.lng });
+        else if (t.man_made === 'water_tank') out.push({ tipo: 'bomba', nombre: 'Tanque de agua', detalle: 'Volumen sin dato en OSM: confirmar en campo.', lat: pos.lat, lng: pos.lng });
+        else if (t.natural === 'spring') out.push({ tipo: 'agua', nombre: 'Vertiente / naciente', detalle: '', lat: pos.lat, lng: pos.lng });
+        else if (t.watering_place) out.push({ tipo: 'agua', nombre: 'Punto de abrevado / carga', detalle: '', lat: pos.lat, lng: pos.lng });
+        else if (t.emergency === 'water_reservoir') out.push({ tipo: 'bomba', nombre: 'Reserva de incendio', detalle: '', lat: pos.lat, lng: pos.lng });
+        else if (t.amenity === 'drinking_water') out.push({ tipo: 'agua', nombre: 'Agua potable', detalle: 'No apta para carga de autobombas.', lat: pos.lat, lng: pos.lng });
+        else if (t.waterway) out.push({ tipo: 'agua', nombre: t.name ? `Curso de agua: ${t.name}` : 'Curso de agua', detalle: 'Línea de agua: para bomba de ladera.', lat: pos.lat, lng: pos.lng });
+      }
+      return out.slice(0, 200);
+    } catch { /* prueba el siguiente espejo */ }
+  }
+  return [];
+}

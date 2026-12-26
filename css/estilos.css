@@ -279,3 +279,67 @@ button.peligro { width: 100%; color: var(--error); border-color: var(--error); b
 /* Imágenes raster (coberturas, isócronas, pavesas): image-rendering suave para que el
    feathering del borde no quede pixelado al acercar. */
 .leaflet-image-layer { image-rendering: auto; }
+
+/* --- Barra de progreso de la simulación (worker) --- */
+.prog { height: 8px; margin-top: 8px; overflow: hidden; background: var(--sup-3); border-radius: 999px; }
+.prog-lle { height: 100%; width: 40%; border-radius: 999px; background: linear-gradient(90deg, var(--cta-bg), #ffb300); animation: prog 1.1s ease-in-out infinite; }
+@keyframes prog { 0% { margin-left: -40%; } 100% { margin-left: 100%; } }
+
+/* --- Diálogo propio (reemplaza prompt/confirm nativos) --- */
+.dlg { position: fixed; inset: 0; z-index: 5000; display: grid; place-items: center; padding: 20px; background: rgba(10, 25, 18, .55); }
+.dlg-caja { position: relative; width: min(480px, 94vw); max-height: 86dvh; overflow: auto; padding: 18px; background: var(--sup); border: 1.5px solid var(--borde-fuerte); border-radius: var(--r-card); box-shadow: var(--sombra); }
+.dlg-caja h2 { margin: 0 40px 8px 0; font-size: 1.15rem; }
+.dlg-caja .btn-cerrar { position: absolute; top: 10px; right: 10px; min-width: 38px; min-height: 38px; padding: 0 10px; background: transparent; }
+.dlg-caja label { margin-top: 12px; }
+.dlg-botones { display: flex; gap: 8px; margin-top: 16px; }
+.dlg-botones button { flex: 1; }
+.dlg-caja dl.kv { margin: 8px 0 0; }
+button.enlace { display: inline; min-height: 0; padding: 0 2px; font: inherit; font-weight: 600; color: var(--info); background: none; border: 0; text-decoration: underline; cursor: pointer; }
+.enlace-glos { border-bottom: 1.5px dotted var(--info); font-weight: 600; cursor: help; }
+
+/* --- Herramientas del mapa (medir / presentación) --- */
+.caja-herr { position: absolute; z-index: 900; top: 12px; left: 12px; display: flex; flex-direction: column; gap: 8px; }
+.herr { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; color: var(--tinta); background: color-mix(in srgb, var(--sup) 92%, transparent); backdrop-filter: blur(8px); border: 1.5px solid var(--borde-fuerte); border-radius: 10px; box-shadow: var(--sombra); }
+.herr.activo { color: var(--btn-fg); background: var(--btn); border-color: var(--btn); }
+@media (max-width: 760px) { .caja-herr { top: auto; bottom: 74px; } }
+
+/* --- Modo presentación: solo mapa, leyenda, reproductor y herramientas --- */
+body.presentando #panel { display: none; }
+body.presentando::after { content: "Esc = salir de presentación"; position: fixed; z-index: 1200; left: 12px; bottom: 10px; padding: 4px 10px; font-size: .74rem; color: #fff; background: rgba(21, 35, 27, .85); border-radius: 8px; }
+
+/* --- Reproductor de la animación del frente --- */
+.reprod { left: 50%; bottom: 26px; right: auto; transform: translateX(-50%); width: min(560px, 92vw); }
+.reprod .fila { display: flex; align-items: center; gap: 6px; }
+.reprod .fila .herr { width: 40px; height: 40px; box-shadow: none; }
+.rep-hora { flex: 1; min-width: 64px; font: 700 1.05rem var(--display); text-align: center; }
+.reprod input[type=range] { margin-top: 8px; }
+
+/* --- Glosario --- */
+.glos { margin: 4px 0 0; padding: 0; list-style: none; }
+.glos li { padding: 8px 0; border-bottom: 1px solid var(--borde); }
+.glos b { display: block; }
+.glos span { font-size: .88rem; color: var(--tinta-2); }
+
+/* --- Pronóstico por hora (tabla del foco) --- */
+.tabla-pron { display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px; margin-top: 6px; font-size: .74rem; text-align: center; }
+.tabla-pron b { padding: 3px 2px; color: var(--tinta-2); background: var(--sup-2); font-weight: 600; border-radius: 4px; }
+.tabla-pron span { padding: 3px 1px; background: var(--sup-3); border-radius: 4px; }
+@media (max-width: 420px) { .tabla-pron { grid-template-columns: repeat(4, 1fr); } }
+
+/* --- Medición en el mapa --- */
+.regla-etq { padding: 2px 7px; font: 700 11.5px var(--cuerpo); color: #fff; white-space: nowrap; background: rgba(20, 32, 26, .92); border: 1px solid #fff; border-radius: var(--r-chip); }
+
+/* --- Informe imprimible --- */
+@media print {
+  header, #panel, #herrMapa, #info, #reprod, #vista3d, .leaflet-control-container { display: none !important; }
+  body { display: block; background: #fff; }
+  main { display: block; }
+  #mapa { width: 100%; height: 62vh; }
+  #informe { display: block !important; }
+  #leyenda { position: static; max-width: none; box-shadow: none; border: none; backdrop-filter: none; }
+}
+#informe { display: none; padding: 18px; font-size: .95rem; }
+#informe .tit-informe { font-family: var(--display); }
+#informe dl { display: grid; grid-template-columns: 40% 1fr; margin: 12px 0; }
+#informe dt, #informe dd { padding: 4px 0; border-bottom: 1px solid var(--borde); }
+#informe .corte { page-break-before: always; }

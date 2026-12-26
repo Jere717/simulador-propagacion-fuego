@@ -37,6 +37,16 @@ try {
     <symbol id="i-llama" viewBox="0 0 24 24"><path d="M12 2.5c.8 3.6 5.5 5.6 5.5 10.7a5.5 5.5 0 0 1-11 0c0-2.3 1-3.8 2.3-5 .1 2.2 1 3.1 2.1 3.2C10.2 9.2 10.2 5.6 12 2.5z"/></symbol>
     <symbol id="i-sat" viewBox="0 0 24 24"><path d="m8 8 3-3 4 4-3 3zM14 14l3-3 4 4-3 3z"/><path d="M3 21l5-5M10 12l2 2M5 11a8 8 0 0 0 8 8"/></symbol>
     <symbol id="i-ayuda" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.6 2.6 0 1 1 3.7 2.3c-.8.4-1.2 1-1.2 1.8M12 17h.01"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></symbol>
+    <symbol id="i-pausa" viewBox="0 0 24 24"><path d="M7 5v14M17 5v14"/></symbol>
+    <symbol id="i-cinta" viewBox="0 0 24 24"><path d="M3 17h18v3H3zM5 17l3.5-6L12 17l3.5-6L19 17"/></symbol>
+    <symbol id="i-regla" viewBox="0 0 24 24"><path d="M3 8l13-5 5 13-13 5z"/><path d="M8 9.5l1 2.5M11 8.5l1 2.5M14 7.5l1 2.5"/></symbol>
+    <symbol id="i-libro" viewBox="0 0 24 24"><path d="M4 5h7a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4zM20 5h-7a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h7z"/></symbol>
+    <symbol id="i-camara" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></symbol>
+    <symbol id="i-informe" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM15 3v4h4M9 12h6M9 16h6M9 8h2"/></symbol>
+    <symbol id="i-compartir" viewBox="0 0 24 24"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 10.8 15.8 7M8.2 13.2 15.8 17"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M8 5 3 10l5 5"/><path d="M3 10h11a6 6 0 0 1 0 12h-3"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M12 11v6"/></symbol>
   </defs>
 </svg>
 
@@ -49,6 +59,7 @@ try {
   </svg>
   <h1>Simulador de propagación multifoco<small>Cualquier lugar del mundo, con datos abiertos</small></h1>
   <span id="estado-red" class="pill ok" role="status">En línea</span>
+  <button id="btnGlosario" class="btn-ico" aria-label="Abrir el glosario de términos"><svg class="ico" aria-hidden="true"><use href="#i-libro"/></svg><span class="rot">Glosario</span></button>
   <button id="btnContraste" class="btn-ico" aria-label="Activar o desactivar contraste alto"><svg class="ico" aria-hidden="true"><use href="#i-contraste"/></svg><span class="rot">Contraste</span></button>
   <button id="btnTema" class="btn-ico" aria-label="Cambiar entre tema claro y oscuro"><svg class="ico" aria-hidden="true"><use href="#i-tema"/></svg><span class="rot">Tema</span></button>
   <button id="btnFull" class="btn-ico" aria-label="Pantalla completa"><svg class="ico" aria-hidden="true"><use href="#i-full"/></svg><span class="rot">Pantalla completa</span></button>
@@ -62,7 +73,29 @@ try {
     </div>
 
     <div class="panel-cuerpo">
-      <p class="alerta" role="note"><svg class="ico" aria-hidden="true"><use href="#i-ayuda"/></svg><span><b>Para planificar y capacitar.</b> Modelo simplificado: relieve de 50 a 90 m, coberturas de OpenStreetMap y satélite Sentinel-2 con nubes, así que puede haber huecos. No reemplaza sistemas validados ni el criterio de campo.</span></p>
+      <p class="alerta" role="note"><svg class="ico" aria-hidden="true"><use href="#i-ayuda"/></svg><span><b>Para planificar y capacitar.</b> Modelo simplificado: relieve de 50 a 90 m, coberturas de OpenStreetMap y satélite Sentinel-2 con nubes, así que puede haber huecos. No reemplaza sistemas validados ni el criterio de campo. Los términos técnicos están en el <button class="enlace" id="btnGlosario2">glosario</button>.</span></p>
+
+      <details class="paso extra" id="pasoEst" open>
+        <summary><span class="num"><svg class="ico" aria-hidden="true"><use href="#i-cinta"/></svg></span><span class="tit">Escenario</span><span class="res" id="resEst" data-tono="pend">Sin nombre</span><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg></summary>
+        <div class="cuerpo">
+          <label>Nombre del escenario <input id="estNombre" type="text" maxlength="60" placeholder="Ej.: Basural norte, viento sur"></label>
+          <label>Fecha y hora de inicio (T0) <input id="estT0" type="datetime-local"></label>
+          <p class="ayuda">El escenario arranca en ese momento y queda fijo: abrirlo mañana da el mismo resultado. El pronóstico se pide para esa hora.</p>
+          <div class="grid">
+            <button id="btnGuardarEst">Guardar en biblioteca</button>
+            <button id="btnCompartir"><svg class="ico" aria-hidden="true"><use href="#i-compartir"/></svg>Copiar link</button>
+          </div>
+          <details class="avanzado">
+            <summary>Biblioteca de escenarios</summary>
+            <ul id="biblioLista" class="lista"></ul>
+          </details>
+          <details class="avanzado">
+            <summary>Casos de ejemplo</summary>
+            <ul id="ejLista" class="lista"></ul>
+            <p class="ayuda">Tres casos tipo ya armados con viento manual: funcionan igual sin conexión.</p>
+          </details>
+        </div>
+      </details>
 
       <details class="paso" id="pasoUbic" open>
         <summary><span class="num">1</span><span class="tit">Ubicación</span><span class="res" id="resUbic" data-tono="pend">Sin área</span><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg></summary>
@@ -117,6 +150,7 @@ try {
             <button id="btnPav">Ver salto de pavesas</button>
           </div>
           <p id="ayuda" class="ayuda" aria-live="polite"></p>
+          <button id="btnUndo" class="sec" hidden><svg class="ico" aria-hidden="true"><use href="#i-undo"/></svg><span>Deshacer</span></button>
           <button id="btnLimpiar" class="peligro">Limpiar escenario</button>
         </div>
       </details>
@@ -124,13 +158,14 @@ try {
       <details class="paso" id="pasoViento">
         <summary><span class="num">3</span><span class="tit">Horizonte y viento de respaldo</span><span class="res" id="resViento" data-tono="ok">3 h</span><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg></summary>
         <div class="cuerpo" id="params">
-          <label>Horizonte de la simulación (máximo 12 h)
+          <label>Horizonte de la simulación (máximo 24 h)
             <select id="horizonte">
               <option value="1">1 hora</option>
               <option value="2">2 horas</option>
               <option value="3" selected>3 horas</option>
               <option value="6">6 horas</option>
               <option value="12">12 horas</option>
+              <option value="24">24 horas</option>
             </select></label>
           <p class="ayuda">Cada foco usa su propio pronóstico horario. Estos controles solo valen si un foco no tiene pronóstico.</p>
           <label class="rango">Dirección del viento (de donde sopla) <b id="dirTxt"></b>
@@ -167,6 +202,10 @@ try {
             <button id="btnGeo">Exportar GeoJSON</button>
             <button id="btnKml">Exportar KML</button>
           </div>
+          <div class="grid">
+            <button id="btnPng"><svg class="ico" aria-hidden="true"><use href="#i-camara"/></svg>Imagen PNG</button>
+            <button id="btnInforme"><svg class="ico" aria-hidden="true"><use href="#i-informe"/></svg>Informe</button>
+          </div>
           <button id="btn3d" class="sec">Abrir vista 3D</button>
         </div>
       </details>
@@ -186,7 +225,6 @@ try {
 
             <label class="linea"><input type="radio" name="base" value="topo" checked> Relieve (OpenTopoMap)</label>
             <label class="linea"><input type="radio" value="osm" name="base"> Calles (OpenStreetMap)</label>
-            <label class="linea"><input type="radio" name="base" value="sat" title="El satélite no es una capa base: activá el preajuste Satélite, que enciende la cobertura clasificada sobre el mapa de calles"> Satélite (enciende la cobertura, ver preajuste)</label>
 
             <p class="ayuda">Capas de análisis (independientes del mapa base):</p>
             <label class="linea"><input type="checkbox" data-capa="iso"> Isócronas del frente</label>
@@ -194,6 +232,8 @@ try {
             <label class="linea"><input type="checkbox" data-capa="lad"> Laderas críticas</label>
             <label class="linea"><input type="checkbox" data-capa="sol"> Sol de ladera</label>
             <label class="linea"><input type="checkbox" data-capa="pav"> Salto de pavesas</label>
+            <label class="linea"><input type="checkbox" data-capa="aguas"> Agua operativa (fuentes/hidrantes)</label>
+            <label class="linea"><input type="checkbox" data-capa="vec"> Flechas de avance</label>
 
             <label class="rango">Opacidad isócronas <b id="opIsoTxt">80%</b>
               <input type="range" id="opIso" min="20" max="100" step="5" value="80"></label>
@@ -212,19 +252,45 @@ try {
 
     <div class="barra-sim">
       <button id="btnSim" class="sim" data-estado="pendiente"><svg class="ico" aria-hidden="true"><use href="#i-llama"/></svg><span>Iniciar simulación</span></button>
+      <div id="barraProg" class="prog" hidden><div class="prog-lle"></div></div>
       <p id="estadoSim" class="ayuda" aria-live="polite"></p>
     </div>
   </aside>
 
   <div id="mapa" role="application" aria-label="Mapa de simulación"></div>
 
+  <div id="herrMapa" class="caja-herr">
+    <button id="btnMedir" class="herr" aria-label="Medir distancia en el mapa" title="Medir distancia"><svg class="ico" aria-hidden="true"><use href="#i-regla"/></svg></button>
+    <button id="btnPresentar" class="herr" aria-label="Modo presentación: solo mapa y leyenda" title="Modo presentación"><svg class="ico" aria-hidden="true"><use href="#i-full"/></svg></button>
+  </div>
+
   <div id="info" class="caja"><div id="infoTxt"></div><div id="cur"></div></div>
   <div id="leyenda" class="caja">
     <button id="btnLeyenda" aria-expanded="true" aria-controls="leyendaCuerpo"><span>Simbología</span><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
     <div id="leyendaCuerpo"></div>
   </div>
+
+  <div id="reprod" class="caja reprod" hidden>
+    <div class="fila">
+      <button id="repPlay" class="herr" aria-label="Reproducir o pausar la animación del frente"><svg class="ico" aria-hidden="true"><use href="#i-play"/></svg></button>
+      <span id="repHora" class="rep-hora">00:00</span>
+      <button id="repPaso-" class="herr" aria-label="Retroceder 15 minutos">−15</button>
+      <button id="repPaso+" class="herr" aria-label="Avanzar 15 minutos">+15</button>
+      <button id="repCerrar" class="herr" aria-label="Cerrar la animación"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button>
+    </div>
+    <input type="range" id="repSlider" min="0" max="180" step="5" value="0" aria-label="Minuto del escenario">
+  </div>
 </main>
 <div id="aviso" role="status"></div>
+
+<div id="dlg" class="dlg" hidden>
+  <div class="dlg-caja" role="dialog" aria-modal="true" aria-labelledby="dlgTit">
+    <button class="btn-cerrar" id="dlgX" aria-label="Cerrar"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button>
+    <h2 id="dlgTit"></h2>
+    <div id="dlgCuerpo"></div>
+    <div class="dlg-botones" id="dlgBotones"></div>
+  </div>
+</div>
 
 <div id="vista3d" hidden>
   <div id="mapa3d" aria-label="Vista 3D del escenario"></div>
@@ -251,4 +317,3 @@ try {
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script type="module" src="js/app.js"></script>
 </body>
-</html>
