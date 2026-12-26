@@ -2,6 +2,7 @@
 // cuando no hay continuidad vegetal, y calibra alcance de pavesas y severidad.
 // Desde v2: la humedad relativa apaga la ventana de pavesas (con RH alta no hay salto),
 // y las notas se escriben sin jerga para operadores que no son bomberos forestales.
+// Desde v3: entorno.sembrado marca focos urbanos que se siembran en la vegetación cercana.
 
 export const TIPOS_FOCO = {
   forestal: {
@@ -92,17 +93,20 @@ export function evaluarFocoLocal(foco, entorno = {}) {
 
   const notas = {
     estructuraUrbano: 'Foco en una casa: no se propaga solo. Avanza solo si hay vegetación pegada o pavesas con viento fuerte.',
+    estructuraSembrado: 'Foco urbano sin combustible en su celda: el frente se siembra en la vegetación más cercana y de ahí avanza; a sotavento de las casas, las alcanza.',
     interfaz: 'Barrio junto a vegetación: el fuego puede saltar del pasto al bosque y de vuelta a las casas. Vigilar ráfagas.',
     forestalSeco: 'Foco en vegetación con aire seco: avance rápido y pavesas de largo alcance.',
     forestal: 'Foco en vegetación: propagación estándar, atenta a la pendiente y al viento.'
   };
-  const nota = tipoKey === 'estructura' && (cob === 'urbano' || cob === 'roca')
-    ? notas.estructuraUrbano
-    : tipoKey === 'interfaz'
-      ? notas.interfaz
-      : ventanaRh >= 0.9 && tipoKey === 'forestal'
-        ? notas.forestalSeco
-        : notas.forestal;
+  const nota = entorno.sembrado && (tipoKey === 'estructura' || tipoKey === 'interfaz')
+    ? notas.estructuraSembrado
+    : tipoKey === 'estructura' && (cob === 'urbano' || cob === 'roca')
+      ? notas.estructuraUrbano
+      : tipoKey === 'interfaz'
+        ? notas.interfaz
+        : ventanaRh >= 0.9 && tipoKey === 'forestal'
+          ? notas.forestalSeco
+          : notas.forestal;
 
   return {
     tipoKey,

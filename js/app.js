@@ -1,4 +1,4 @@
-import { INT, crearGrilla, derivadas, preparar, simular, campoIso, celdaDe, velocidad, aguaCercana, mascaraCortafuegos, mascaraVias } from './motor.js';
+import { INT, crearGrilla, derivadas, preparar, simular, campoIso, celdaDe, velocidad, aguaCercana, mascaraCortafuegos, mascaraVias, semillaDe } from './motor.js';
 import { TIPOS_FOCO, evaluarFocoLocal, estimarDensidadArbolado } from './inteligencia-foco.js';
 import { cargarRelieve, cargarCobertura, sugerirLugares } from './terreno.js';
 import { credenciales, guardarCredenciales, borrarCredenciales, probarCredenciales, diagnosticarConexion, guardarPuente, puente, clasesSatelite, cacheSat, guardarCacheSat } from './sat.js';
@@ -379,7 +379,9 @@ map.on('click', async e => {
   }
   const k = celdaDe(G, lng, lat);
   if (Tr.agua[k]) return aviso('Ahí hay agua: un foco no puede empezar allí.');
-  if (Tr.fuel[k] === 6) return aviso('Ahí hay roca o arena sin combustible.');
+  // Roca, arena, nieve o zona urbana: el foco se permite igual (estructura o interfaz). Si no hay
+  // vegetación combustible cerca, la simulación avisará al correr; el operador no tiene que pelear
+  // con la clasificación del satélite (SCL 5 "no clasificado" cubre techos y asfalto).
   const tipoDefault = Tr.fuel[k] === 5 ? 'estructura' : Tr.fuel[k] === 1 || Tr.fuel[k] === 2 ? 'forestal' : 'interfaz';
   const ult = focos[focos.length - 1];
   const f = { id: nid(), nombre: `Foco ${focos.length + 1}`, lng, lat, min: ult ? ult.min : 0, intensidad: tipoDefault === 'estructura' ? 'media' : 'alta', tipoFoco: tipoDefault, activo: true, viento: null };
@@ -469,7 +471,10 @@ async function cargarAreaB(b, ajustar = true) {
     let sinSuavizar = new Uint8Array(g.N);
     for (let k = 0; k < g.N; k++) {
       const o = cov.cls[k], s = sat.cls ? sat.cls[k] : 0;
-      sinSuavizar[k] = (o === 8 || o === 5 || o === 7) ? o : s === 8 ? 8 : s ? s : o;
+      // Prioridad: agua/urbano/humedal de OSM > satélite > OSM vegetal. El satélite rellena donde
+      // OSM no tiene dato (s 0) y nunca pisa una clase vegetal de OSM: su SCL 5 "no clasificado"
+      // (techos, asfalto) llega como 0, y dejarlo borrar un bosque real de OSM creaba huecos falsos.
+      sinSuavizar[k] = (o === 8 || o === 5 || o === 7) ? o : s ? s : (o === 1 || o === 2 || o === 3 || o === 4 ? o : s || o);
     }
     const fin = suavizar(g, sinSuavizar);
     let con = 0;
@@ -620,14 +625,17 @@ function aplicarCapas() {
   gCf.addTo(map); gBorr.addTo(map); gEtq.addTo(map); gFoc.addTo(map);
 }
 $('btnRecargarSat').onclick = () => { if (G) { aviso('Recargando el área con satélite fresco…'); cargarAreaB(areaCargada(), false); } };
-$('btnLimpiarCacheSat').onclick = () => { try { localStorage.removeItem('simulador.sat.v1'); } catch { /* sin acceso */ } aviso('Caché de satélite vaciada: la próxima carga la pide de nuevo.'); };
+$('btnLimpiarCacheSat').onclick = () => { try { localStorage.removeItem('simulador.sat.v1'); localStorage.removeItem('simulador.sat.v2'); } catch { /* sin acceso */ } aviso('Caché de satélite vaciada: la próxima carga la pide de nuevo.'); };
 
 function vectoresDe(i) {
   const f = R.act[i], c = f.hc[0], k = celdaDe(G, f.lng, f.lat), intel = R.intels[i];
   const mult = intel.factorVelocidad;
-  const c0 = PR.base[k] * c.fH * (1 + 0.25 * c.Ihr * PR.sun[k]);
+  // Sobre casas, roca o agua la celda del foco no tiene base (PR.base = 0): se dibuja el vector
+  // desde el foco con la velocidad del terreno sembrado cercano; si tampoco hay, solo el viento.
+  const kb = PR.base[k] > 0 && !Tr.agua[k] ? k : semillaDe(G, PR, Tr, k, 600);
+  const c0 = kb >= 0 ? PR.base[kb] * c.fH * (1 + 0.25 * c.Ihr * PR.sun[kb]) : 0;
   for (let b = 0; b < 360; b += 45) {
-    const v = Math.min(2.4, velocidad(c0, Tr.sl[k], Tr.ub[k], b, c) * mult);
+    const v = Math.min(2.4, velocidad(c0, kb >= 0 ? Tr.sl[kb] : 0, kb >= 0 ? Tr.ub[kb] : 0, b, c) * mult);
     let fin = [f.lat, f.lng];
     for (let s = 0.05; s <= v; s += 0.05) {
       const p = destino(f.lat, f.lng, b, s), kk = celdaDe(G, p[1], p[0]);
@@ -722,7 +730,7 @@ function correr() {
   obsoleto = false;
   if (R) map.fitBounds([[G.s, G.w], [G.n, G.e]], { padding: [12, 12] });
   pintarSim(H); pintarCf(); renderCfLista(); diag(H); actualizarEstado(); actualizar3d();
-  if (!R && focos.length) aviso('Ningún foco activo cae sobre terreno válido.');
+  if (!R && focos.length) aviso('Ningún foco activo encontró vegetación combustible cerca (600 m).');
 }
 function actualizarEstado() {
   $('btnSim').querySelector('span').textContent = !R ? 'Iniciar simulación' : obsoleto ? 'Actualizar simulación' : 'Simulación al día';

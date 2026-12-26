@@ -4,6 +4,8 @@
 // Desde v2: cada foco se modula con su inteligencia local (inteligencia-foco.js): tipo de foco,
 // severidad, cobertura de arranque y continuidad vegetal. Calles y ripio actúan como barreras
 // (mascaraVias) igual que los cortafuegos, y el fuego arranca con un radio inicial según tipo.
+// Desde v3: un foco que cae sobre casas, roca o agua se siembra en la vegetación más cercana
+// (semillaDe, hasta 600 m) y de ahí parte el frente; antes se descartaba sin más.
 import { evaluarFocoLocal } from './inteligencia-foco.js';
 
 export const COMB = {
@@ -13,7 +15,7 @@ export const COMB = {
   3: ['Pastizal', 1.2, '#e7c05b'],
   4: ['Cultivo', 0.9, '#d9c07a'],
   5: ['Urbano (no propaga)', 0, '#8b8b8b'],
-  6: ['Roca o arena (no propaga)', 0, '#c8b89a'],
+  6: ['Roca, arena o nieve (no propaga)', 0, '#c8b89a'],
   7: ['Humedal (propaga lento)', 0.15, '#4f9d8a'],
   8: ['Agua (bloquea)', 0, '#2c5f8a']
 };
@@ -36,6 +38,30 @@ export function crearGrilla(w, s, e, n, cellM = 50) {
 export function celdaDe(G, lng, lat) {
   const i = Math.floor((lng - G.w) / G.dLng), j = Math.floor((G.n - lat) / G.dLat);
   return i < 0 || j < 0 || i >= G.nx || j >= G.ny ? -1 : j * G.nx + i;
+}
+
+// Celda de arranque del fuego (semilla): la del foco si tiene combustible y no es agua; si no,
+// la combustible más cercana a menos de radioM. Un foco sobre casas, roca o nieve no prende
+// ese material, sino la vegetación de alrededor: desde ahí parte el frente. Devuelve -1 si no
+// hay nada combustible en ese radio (ahí sí no hay propagación posible).
+export function semillaDe(G, PR, Tr, k0, radioM = 600) {
+  if (k0 < 0) return -1;
+  if (PR.base[k0] > 0 && !Tr.agua[k0]) return k0;
+  const R = Math.ceil(radioM / G.cellM), i0 = k0 % G.nx, j0 = (k0 - i0) / G.nx;
+  for (let r = 1; r <= R; r++) {
+    let best = -1, bd = Infinity;
+    for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
+      if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue;   // solo el anillo r: la más cercana primero
+      const i = i0 + di, j = j0 + dj;
+      if (i < 0 || j < 0 || i >= G.nx || j >= G.ny) continue;
+      const k = j * G.nx + i;
+      if (PR.base[k] <= 0 || Tr.agua[k]) continue;
+      const d = Math.hypot(di, dj);
+      if (d < bd) { bd = d; best = k; }
+    }
+    if (best >= 0) return best;
+  }
+  return -1;
 }
 
 // Pendiente (grados) y rumbo de máxima pendiente (hacia arriba), por diferencias centrales.
@@ -170,8 +196,9 @@ function cola() {
 // El viento y la humedad cambian por hora: se usan los valores de la hora en que el frente pasa por cada celda.
 // mult ya integra severidad, tipo de foco, cobertura de arranque y continuidad (evaluarFocoLocal).
 // El foco no arranca de un punto: a la hora de reporte ya hay una mancha inicial (radioInicialM del tipo).
-function propagar(G, PR, Tr, f, H, mask, intel) {
-  const T = new Float64Array(G.N).fill(Infinity), k0 = celdaDe(G, f.lng, f.lat), tope = H * 60;
+// ks: celda semilla (la vegetación más cercana al foco si este cayó sobre casas, roca o agua).
+function propagar(G, PR, Tr, f, H, mask, intel, ks) {
+  const T = new Float64Array(G.N).fill(Infinity), k0 = ks < 0 ? celdaDe(G, f.lng, f.lat) : ks, tope = H * 60;
   const mult = intel.factorVelocidad, q = cola();
   const i0 = k0 % G.nx, j0 = (k0 - i0) / G.nx, r0 = Math.max(0.5, (intel.radioInicialM ?? 0) / G.cellM);
   for (let dj = -Math.ceil(r0); dj <= Math.ceil(r0); dj++) for (let di = -Math.ceil(r0); di <= Math.ceil(r0); di++) {
@@ -239,20 +266,32 @@ function saltos(G, Tr, Ts, act, H, intels) {
 
 // Simulación multifoco. Cada foco trae su pronóstico horario en f.hc; `mask` es la máscara combinada
 // de barreras (cortafuegos, calles y ripio) o null. Devuelve intels (inteligencia por foco), que la
-// interfaz usa para vectores y diagnóstico.
+// interfaz usa para vectores y diagnóstico. Un foco sobre casas, roca o agua no se descarta: se
+// siembra en la vegetación más cercana (semillaDe) y desde ahí propaga. Devuelve null solo si no
+// queda ningún foco sembrable.
 export function simular(G, Tr, lista, H, mask = null) {
   const PR = preparar(G, Tr), tope = H * 60;
+  const semillas = new Map();
   const act = lista.filter(f => {
     const k = celdaDe(G, f.lng, f.lat);
-    return f.activo && k >= 0 && PR.base[k] > 0 && f.min < tope;
+    if (!f.activo || k < 0 || f.min >= tope) return false;
+    // Semilla: celda con combustible del propio foco o la vegetación más cercana (< 600 m).
+    const ks = PR.base[k] > 0 && !Tr.agua[k] ? k : semillaDe(G, PR, Tr, k, 600);
+    if (ks < 0) return false;
+    semillas.set(f, ks);
+    return true;
   });
   if (!act.length) return null;
-  const intels = act.map(f => evaluarFocoLocal(f, {
-    fuelId: Tr.fuel[celdaDe(G, f.lng, f.lat)],
-    vientoKmh: f.hc[0].viento,
-    humedadPct: f.hc[0].rh ?? f.hc[0].humedad * 5
-  }));
-  const Ts = act.map((f, i) => propagar(G, PR, Tr, f, H, mask, intels[i]));
+  const intels = act.map(f => {
+    const ks = semillas.get(f);
+    return evaluarFocoLocal(f, {
+      fuelId: Tr.fuel[ks],
+      vientoKmh: f.hc[0].viento,
+      humedadPct: f.hc[0].rh ?? f.hc[0].humedad * 5,
+      sembrado: ks !== celdaDe(G, f.lng, f.lat)
+    });
+  });
+  const Ts = act.map((f, i) => propagar(G, PR, Tr, f, H, mask, intels[i], semillas.get(f)));
   const best = new Float64Array(G.N).fill(Infinity), sec = new Float64Array(G.N).fill(Infinity);
   for (const T of Ts) for (let k = 0; k < G.N; k++) {
     const t = T[k];

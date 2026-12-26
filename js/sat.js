@@ -4,7 +4,7 @@
 const URL_TOKEN = 'https://identity.dataspace.copernicus.eu/auth/realms/CDSE/protocol/openid-connect/token';
 const URL_PROCESO = 'https://sh.dataspace.copernicus.eu/api/v1/process';
 const URL_OIDC = 'https://identity.dataspace.copernicus.eu/auth/realms/CDSE/.well-known/openid-configuration';
-const CRED = 'simulador.sh.v1', KEY_CLS = 'simulador.sat.v1', KEY_PUENTE = 'simulador.sat.puente.v1';
+const CRED = 'simulador.sh.v1', KEY_CLS = 'simulador.sat.v2', KEY_PUENTE = 'simulador.sat.puente.v1';
 let tok = null;
 
 // Error con tipo, para que la interfaz explique qué pasó y qué hacer:
@@ -171,7 +171,10 @@ function evaluatePixel(s) {
 }`;
 
 // Pide una imagen del área (una sola petición por área) y la convierte en clases del simulador:
-// 8 agua, 6 roca o arena o nieve (no propagan), 1/2/3 vegetación según NDVI, 0 sin dato (nubes, sombras).
+// 8 agua, 6 roca, arena o nieve (no propagan), 1/2/3 vegetación según NDVI, 0 sin dato.
+// SCL 5 (no clasificado, típico de techos y suelo urbano) NO se mapea a roca: se trata como
+// 0 sin dato, para no convertir pueblos enteros en "material no combustible" y bloquear focos
+// estructurales. El NDVI decide: si hay vegetación real en esa celda, la clasifica como tal.
 export async function clasesSatelite(bbox, nx, ny, dias = 60) {
   const t = await token();
   const body = {
@@ -194,9 +197,13 @@ export async function clasesSatelite(bbox, nx, ny, dias = 60) {
   const d = ctx.getImageData(0, 0, nx, ny).data, cls = new Uint8Array(nx * ny);
   for (let k = 0; k < nx * ny; k++) {
     const scl = d[k * 4], ndvi = d[k * 4 + 1] / 127.5 - 1;
-    cls[k] = scl === 4 ? (ndvi >= 0.5 ? 1 : ndvi >= 0.25 ? 2 : 3)
-      : scl === 5 || scl === 11 ? 6
-        : scl === 6 ? 8 : 0;
+    cls[k] = scl === 4
+      ? (ndvi >= 0.5 ? 1 : ndvi >= 0.25 ? 2 : 3)            // vegetación: bosque/matorral/pastizal por NDVI
+      : scl === 5                                            // no clasificado: techos, asfalto, suelo desnudo
+        ? (ndvi >= 0.5 ? 1 : ndvi >= 0.25 ? 2 : 0)           // si hay NDVI alto hay vegetación de verdad; si no, sin dato
+        : scl === 6 ? 8                                      // agua
+          : scl === 11 ? 6                                   // nieve o hielo: no propaga
+            : 0;                                             // nubes, sombras y defectos: sin dato
   }
   return cls;
 }
