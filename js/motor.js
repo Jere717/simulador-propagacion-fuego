@@ -1,6 +1,11 @@
 // Modelo simplificado de propagación multifoco: viento y humedad por hora y por foco, cortafuegos con
 // ancho, vegetación, pendiente y agua de apoyo, y saltos de pavesas con probabilidad (también sobre agua).
 // Planificación y capacitación. No es un predictor operativo: validar con datos y criterio de campo.
+// Desde v2: cada foco se modula con su inteligencia local (inteligencia-foco.js): tipo de foco,
+// severidad, cobertura de arranque y continuidad vegetal. Calles y ripio actúan como barreras
+// (mascaraVias) igual que los cortafuegos, y el fuego arranca con un radio inicial según tipo.
+import { evaluarFocoLocal } from './inteligencia-foco.js';
+
 export const COMB = {
   0: ['Sin dato (intermedio)', 0.6, '#bdbdbd'],
   1: ['Bosque', 0.35, '#2f5d3a'],
@@ -107,6 +112,33 @@ export function mascaraCortafuegos(G, Tr, cfs, rafRef) {
   return { mask, stats };
 }
 
+// Barreras lineales del territorio: calles pavimentadas y ripio (vías de OpenStreetMap, terreno.js).
+// Una celda cruzada por la vía deja pasar solo una fracción del avance, como un cortafuego parcial:
+// pavimento ≈ 0.15, ripio ≈ 0.45 (el ripio retiene hojarasca y se cruza más fácil).
+// Devuelve la máscara y cuántas celdas quedan cortadas, para el diagnóstico.
+export function mascaraVias(G, vias) {
+  const mask = new Float32Array(G.N).fill(1), pix = p => [(p[0] - G.w) / G.dLng, (G.n - p[1]) / G.dLat];
+  let cortadas = 0;
+  for (const via of vias ?? []) {
+    const r = Math.max(0.55, (via.ancho ?? 6) / 2 / G.cellM), pts = via.pts.map(pix), v = via.ripio ? 0.45 : 0.15;
+    for (let s = 0; s < pts.length - 1; s++) {
+      const [x0, y0] = pts[s], [x1, y1] = pts[s + 1];
+      const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) * 2));
+      for (let q = 0; q <= n; q++) {
+        const x = x0 + ((x1 - x0) * q) / n, y = y0 + ((y1 - y0) * q) / n;
+        for (let j = Math.floor(y - r - 1); j <= Math.ceil(y + r + 1); j++) for (let i = Math.floor(x - r - 1); i <= Math.ceil(x + r + 1); i++) {
+          if (i >= 0 && j >= 0 && i < G.nx && j < G.ny && (i + 0.5 - x) ** 2 + (j + 0.5 - y) ** 2 <= r * r) {
+            const k = j * G.nx + i;
+            if (mask[k] > v) mask[k] = v;
+          }
+        }
+      }
+    }
+  }
+  for (let k = 0; k < G.N; k++) if (mask[k] < 1) cortadas++;
+  return { mask, cortadas };
+}
+
 function cola() {
   const k = [], v = [];
   return {
@@ -136,10 +168,21 @@ function cola() {
 
 // Tiempo (minutos desde el inicio del escenario) de llegada del frente de un foco a cada celda.
 // El viento y la humedad cambian por hora: se usan los valores de la hora en que el frente pasa por cada celda.
-function propagar(G, PR, Tr, f, H, mask) {
-  const T = new Float64Array(G.N).fill(Infinity), k0 = celdaDe(G, f.lng, f.lat), mult = INT[f.intensidad], tope = H * 60;
-  const q = cola();
-  T[k0] = f.min; q.push(f.min, k0);
+// mult ya integra severidad, tipo de foco, cobertura de arranque y continuidad (evaluarFocoLocal).
+// El foco no arranca de un punto: a la hora de reporte ya hay una mancha inicial (radioInicialM del tipo).
+function propagar(G, PR, Tr, f, H, mask, intel) {
+  const T = new Float64Array(G.N).fill(Infinity), k0 = celdaDe(G, f.lng, f.lat), tope = H * 60;
+  const mult = intel.factorVelocidad, q = cola();
+  const i0 = k0 % G.nx, j0 = (k0 - i0) / G.nx, r0 = Math.max(0.5, (intel.radioInicialM ?? 0) / G.cellM);
+  for (let dj = -Math.ceil(r0); dj <= Math.ceil(r0); dj++) for (let di = -Math.ceil(r0); di <= Math.ceil(r0); di++) {
+    if (Math.hypot(di, dj) > r0) continue;
+    const i = i0 + di, j = j0 + dj;
+    if (i < 0 || j < 0 || i >= G.nx || j >= G.ny) continue;
+    const k = j * G.nx + i;
+    if (PR.base[k] === 0 || Tr.agua[k]) continue;
+    T[k] = f.min; q.push(f.min, k);
+  }
+  if (T[k0] === Infinity) { T[k0] = f.min; q.push(f.min, k0); }   // respaldo: siempre al menos la celda origen
   while (q.size) {
     const [d, k] = q.pop();
     if (d > T[k]) continue;
@@ -163,15 +206,19 @@ function propagar(G, PR, Tr, f, H, mask) {
 
 // Saltos de pavesas: desde celdas quemadas, una pavesa viaja a sotavento (distancia según ráfagas).
 // La probabilidad baja con el ancho de agua que cruza y depende de la humedad y de la vegetación de destino.
-function saltos(G, Tr, Ts, act, H) {
+// Desde v2: el alcance máximo por foco lo fija la inteligencia local (radioPavesasM, acotado por
+// viento, humedad y tipo de foco): sin viento sostenido o con combustible húmedo no hay salto relevante.
+function saltos(G, Tr, Ts, act, H, intels) {
   const P = new Float32Array(G.N), cs = G.cellM, paso = 3;
   act.forEach((f, i) => {
-    const T = Ts[i], pI = f.intensidad === 'alta' ? 1 : f.intensidad === 'media' ? 0.7 : 0.4;
+    const T = Ts[i], radio = intels[i].radioPavesasM;
+    if (!radio) return;                       // sin pavesas relevantes para este foco
+    const steps = Math.min(30, Math.max(1, Math.round(radio / cs)));
+    const pI = f.intensidad === 'alta' ? 1 : f.intensidad === 'media' ? 0.7 : 0.4;
     for (let j = 0; j < G.ny; j += paso) for (let a = 0; a < G.nx; a += paso) {
       const k = j * G.nx + a, t = T[k];
       if (t === Infinity || Tr.agua[k]) continue;
       const c = f.hc[Math.min(H - 1, Math.floor(t / 60))];
-      const steps = Math.round(Math.min(2500, 20 * c.raf) / cs);
       const dx = Math.sin(c.wd * D), dy = -Math.cos(c.wd * D);
       const pw = 0.5 * pI * Math.min(1, c.raf / 60) * Math.min(1, Math.max(0.1, (30 - c.humedad) / 22));
       let agua = 0;
@@ -190,7 +237,9 @@ function saltos(G, Tr, Ts, act, H) {
   return P;
 }
 
-// Simulación multifoco. Cada foco trae su pronóstico horario en f.hc; `mask` es el cortafuego (o null).
+// Simulación multifoco. Cada foco trae su pronóstico horario en f.hc; `mask` es la máscara combinada
+// de barreras (cortafuegos, calles y ripio) o null. Devuelve intels (inteligencia por foco), que la
+// interfaz usa para vectores y diagnóstico.
 export function simular(G, Tr, lista, H, mask = null) {
   const PR = preparar(G, Tr), tope = H * 60;
   const act = lista.filter(f => {
@@ -198,7 +247,12 @@ export function simular(G, Tr, lista, H, mask = null) {
     return f.activo && k >= 0 && PR.base[k] > 0 && f.min < tope;
   });
   if (!act.length) return null;
-  const Ts = act.map(f => propagar(G, PR, Tr, f, H, mask));
+  const intels = act.map(f => evaluarFocoLocal(f, {
+    fuelId: Tr.fuel[celdaDe(G, f.lng, f.lat)],
+    vientoKmh: f.hc[0].viento,
+    humedadPct: f.hc[0].rh ?? f.hc[0].humedad * 5
+  }));
+  const Ts = act.map((f, i) => propagar(G, PR, Tr, f, H, mask, intels[i]));
   const best = new Float64Array(G.N).fill(Infinity), sec = new Float64Array(G.N).fill(Infinity);
   for (const T of Ts) for (let k = 0; k < G.N; k++) {
     const t = T[k];
@@ -209,7 +263,7 @@ export function simular(G, Tr, lista, H, mask = null) {
   for (let k = 0; k < G.N; k++) { if (best[k] === Infinity) continue; n++; if (sec[k] < contacto) contacto = sec[k]; }
   // Diagnóstico por foco: velocidad máxima teórica con la ráfaga más fuerte del horizonte.
   const info = act.map((f, i) => {
-    const c0 = f.hc[0], gmax = Math.max(...f.hc.map(c => c.raf)), mult = INT[f.intensidad], T = Ts[i];
+    const c0 = f.hc[0], gmax = Math.max(...f.hc.map(c => c.raf)), mult = intels[i].factorVelocidad, T = Ts[i];
     let vmax = 0, vladera = 0;
     for (let k = 0; k < G.N; k++) {
       if (T[k] === Infinity) continue;
@@ -219,13 +273,13 @@ export function simular(G, Tr, lista, H, mask = null) {
     }
     return { vmax, vladera, raf: gmax };
   });
-  const P = saltos(G, Tr, Ts, act, H);
+  const P = saltos(G, Tr, Ts, act, H, intels);
   let pmax = 0;
   for (let k = 0; k < G.N; k++) if (P[k] > pmax) pmax = P[k];
   let im = 0;
   info.forEach((x, i) => { if (x.vmax > info[im].vmax) im = i; });
   return {
-    PR, best, sec, Ts, act, info, P, pmax,
+    PR, best, sec, Ts, act, intels, info, P, pmax,
     area: (n * G.cellM * G.cellM) / 1e4,
     contacto: contacto === Infinity ? null : contacto,
     vmax: info[im].vmax, vmaxFoco: act[im].nombre,

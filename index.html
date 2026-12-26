@@ -27,6 +27,7 @@ try {
     <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
     <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
     <symbol id="i-tema" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor"/></symbol>
+    <symbol id="i-contraste" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" stroke="none"/></symbol>
     <symbol id="i-buscar" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></symbol>
     <symbol id="i-gps" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4"/></symbol>
     <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6.5-5.4-6.5-10.5a6.5 6.5 0 0 1 13 0C18.5 15.6 12 21 12 21z"/><circle cx="12" cy="10.5" r="2.2"/></symbol>
@@ -48,6 +49,7 @@ try {
   </svg>
   <h1>Simulador de propagación multifoco<small>Cualquier lugar del mundo, con datos abiertos</small></h1>
   <span id="estado-red" class="pill ok" role="status">En línea</span>
+  <button id="btnContraste" class="btn-ico" aria-label="Activar o desactivar contraste alto"><svg class="ico" aria-hidden="true"><use href="#i-contraste"/></svg><span class="rot">Contraste</span></button>
   <button id="btnTema" class="btn-ico" aria-label="Cambiar entre tema claro y oscuro"><svg class="ico" aria-hidden="true"><use href="#i-tema"/></svg><span class="rot">Tema</span></button>
   <button id="btnFull" class="btn-ico" aria-label="Pantalla completa"><svg class="ico" aria-hidden="true"><use href="#i-full"/></svg><span class="rot">Pantalla completa</span></button>
 </header>
@@ -183,8 +185,15 @@ try {
             </div>
 
             <label class="linea"><input type="radio" name="base" value="topo" checked> Relieve (OpenTopoMap)</label>
-            <label class="linea"><input type="radio" name="base" value="osm"> Calles (OpenStreetMap)</label>
-            <label class="linea"><input type="radio" name="base" value="sat"> Satélite Sentinel-2 (si hay puente/credenciales)</label>
+            <label class="linea"><input type="radio" value="osm" name="base"> Calles (OpenStreetMap)</label>
+            <label class="linea"><input type="radio" name="base" value="sat" title="El satélite no es una capa base: activá el preajuste Satélite, que enciende la cobertura clasificada sobre el mapa de calles"> Satélite (enciende la cobertura, ver preajuste)</label>
+
+            <p class="ayuda">Capas de análisis (independientes del mapa base):</p>
+            <label class="linea"><input type="checkbox" data-capa="iso"> Isócronas del frente</label>
+            <label class="linea"><input type="checkbox" data-capa="comb"> Coberturas / satélite</label>
+            <label class="linea"><input type="checkbox" data-capa="lad"> Laderas críticas</label>
+            <label class="linea"><input type="checkbox" data-capa="sol"> Sol de ladera</label>
+            <label class="linea"><input type="checkbox" data-capa="pav"> Salto de pavesas</label>
 
             <label class="rango">Opacidad isócronas <b id="opIsoTxt">80%</b>
               <input type="range" id="opIso" min="20" max="100" step="5" value="80"></label>

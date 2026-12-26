@@ -1,4 +1,9 @@
 // Preajustes operativos y control de capas/opacidad para el gestor de mapas.
+// Desde v2: la base 'sat' del preajuste satelite NO cambia la capa base del mapa
+// (los mosaicos Sentinel-2 no son un servicio de teselas); activa la cobertura
+// clasificada de satélite encima de la base de calles, que es lo que se ve y se controla
+// con la opacidad de coberturas. Los preajustes además salvan qué capas quedan
+// encendidas, así que al elegirlos no hace falta tocar nada más.
 
 export const PREAJUSTES_MAPA = {
   frente: {
@@ -17,7 +22,7 @@ export const PREAJUSTES_MAPA = {
   },
   satelite: {
     label: 'Combustible / Satélite',
-    base: 'sat',
+    base: 'osm',
     capas: { iso: false, lad: true, sol: false, comb: true, pav: false },
     opacidadIso: 0.6,
     opacidadComb: 0.72

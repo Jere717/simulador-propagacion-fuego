@@ -1,7 +1,8 @@
-import { INT, crearGrilla, derivadas, preparar, simular, campoIso, celdaDe, velocidad, aguaCercana, mascaraCortafuegos } from './motor.js';
+import { INT, crearGrilla, derivadas, preparar, simular, campoIso, celdaDe, velocidad, aguaCercana, mascaraCortafuegos, mascaraVias } from './motor.js';
 import { TIPOS_FOCO, evaluarFocoLocal, estimarDensidadArbolado } from './inteligencia-foco.js';
 import { cargarRelieve, cargarCobertura, sugerirLugares } from './terreno.js';
 import { credenciales, guardarCredenciales, borrarCredenciales, probarCredenciales, diagnosticarConexion, guardarPuente, puente, clasesSatelite, cacheSat, guardarCacheSat } from './sat.js';
+import { PREAJUSTES_MAPA, aplicarPreajuste } from './presets-mapa.js';
 import { iniciarBuscador } from './buscador.js';
 
 const $ = id => document.getElementById(id);
@@ -11,7 +12,7 @@ const COL_B = ['#7f0000', '#d32f2f', '#ef6c00', '#ffb300', '#fff176'];
 const COLOR_COB = { 0: '#cfd8dc', 1: '#2e7d32', 2: '#8bc34a', 3: '#e6d26a', 4: '#d7c48a', 5: '#9e9e9e', 6: '#bcaaa4', 7: '#26a69a', 8: '#1e88e5' };
 const C_FUS = '#8e24aa', C_PAV = '#ff6d00', C_LAD = '#b71c1c', C_CF = '#00838f', C_VIENTO = '#1565c0', C_AVANCE = '#d32f2f', C_FOCO = '#b71c1c';
 const TERR3D = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
-const KEY = 'simulador.v4', KEY_PRON = 'simulador.pron.v4', KEY_CF = 'simulador.cf.v4';
+const KEY = 'simulador.v4', KEY_PRON = 'simulador.pron.v4', KEY_CF = 'simulador.cf.v4', KEY_MAPA = 'simulador.mapa.v1';
 ['simulador.v1', 'simulador.snaps.v2', 'simulador.snaps.v3'].forEach(k => localStorage.removeItem(k));
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -56,8 +57,12 @@ const vistaB = () => { const b = map.getBounds(); return { w: b.getWest(), s: b.
 const T0 = Math.floor(Date.now() / HORA) * HORA;
 let focos = leerJSON(KEY, []).map(f => ({ tipoFoco: 'forestal', ...f })), cfs = leerJSON(KEY_CF, []), pron = leerJSON(KEY_PRON, []);
 pron = pron.filter(p => Date.now() - p.ts < 72 * HORA);
-let G = null, Tr = null, PR = null, RAS = {}, R = null, Rsin = null, CAP = null, mask = null, cfStats = [], obsoleto = true, modo = 'nav', cfDraft = null, cobPct = 0, m3 = null;
-const abiertos = new Set(), CAPAS = { iso: true, lad: true, sol: false, comb: true, pav: true };
+let G = null, Tr = null, PR = null, RAS = {}, R = null, Rsin = null, CAP = null, mask = null, cfStats = [], viasInfo = { cortadas: 0 }, obsoleto = true, modo = 'nav', cfDraft = null, cobPct = 0, m3 = null;
+const abiertos = new Set();
+// Estado del mapa (base, capas y opacidades), persistente. Los preajustes lo modifican de un golpe.
+let MAPA = Object.assign({ preset: null, base: 'topo', capas: { iso: true, lad: true, sol: false, comb: true, pav: true }, opacidadIso: 0.8, opacidadComb: 0.55 }, leerJSON(KEY_MAPA, {}));
+MAPA.capas = Object.assign({ iso: true, lad: true, sol: false, comb: true, pav: true }, MAPA.capas);
+const OPAC = { iso: clamp(+MAPA.opacidadIso || 0.8, 0.2, 1), comb: clamp(+MAPA.opacidadComb || 0.55, 0.1, 1) };
 const buscar = id => focos.find(x => x.id === id);
 
 const frescoCerca = f => pron.some(p => distKm(f.lat, f.lng, p.lat, p.lng) <= 5 && Date.now() - p.ts < 3 * HORA);
@@ -80,7 +85,9 @@ function valorEn(p, ms) {
 }
 function condDe(v, tipo, lng, ms, extra = {}) {
   const hs = (((ms / HORA) % 24) + lng / 15 + 24) % 24, Ihr = Math.max(0, Math.cos(Math.PI * (hs - 15) / 12));
-  return { dirViento: v.dir, wd: (v.dir + 180) % 360, viento: v.vel, raf: v.raf, humedad: v.hum, fH: clamp((32 - v.hum) / 24, 0.05, 1.4), Ihr, fuente: tipo, km: extra.km, hhmm: extra.consulta ? horaDe(extra.consulta) : '' };
+  // rh real (para la ventana de pavesas); si no vino (viento manual), se estima del combustible (rh ≈ 5 × hum).
+  const rh = v.rh ?? v.hum * 5;
+  return { dirViento: v.dir, wd: (v.dir + 180) % 360, viento: v.vel, raf: v.raf, humedad: v.hum, rh, fH: clamp((32 - v.hum) / 24, 0.05, 1.4), Ihr, fuente: tipo, km: extra.km, hhmm: extra.consulta ? horaDe(extra.consulta) : '' };
 }
 function condsHoras(f, g, H) {
   const fte = fuenteDe(f), otros = focos.filter(o => o !== f && o.activo).map(o => fuenteDe(o)?.p).filter(Boolean), out = [];
@@ -134,18 +141,29 @@ const BASES = {
   topo: L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', { maxZoom: 17, subdomains: 'abc', attribution: '© OpenTopoMap' }),
   osm: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' })
 };
-let baseActual = BASES.topo.addTo(map), falloTeselas = false;
+function ponerBase(nombre) {
+  if (!BASES[nombre]) nombre = 'topo';
+  map.removeLayer(baseActual);
+  baseActual = BASES[nombre].addTo(map);
+  MAPA.base = nombre;
+  const r = document.querySelector(`[name=base][value="${nombre}"]`);
+  if (r) r.checked = true;
+}
+let baseActual = BASES[MAPA.base] ?? BASES.topo;
+baseActual.addTo(map);
+let falloTeselas = false;
 Object.values(BASES).forEach(b => {
   b.on('tileerror', () => { if (!falloTeselas) { falloTeselas = true; estadoRed(); } });
   b.on('tileload', () => { if (falloTeselas) { falloTeselas = false; estadoRed(); } });
 });
-document.querySelectorAll('[name=base]').forEach(r => r.addEventListener('change', () => { map.removeLayer(baseActual); baseActual = BASES[r.value].addTo(map); }));
 const gIso = L.layerGroup(), gPav = L.layerGroup(), gFoc = L.layerGroup(), gCf = L.layerGroup(), gBorr = L.layerGroup(), gEtq = L.layerGroup();
 
-// Raster con borde suavizado (feathering) para evitar cortes cuadrados duros sobre lagos o valles.
-function raster(color, feather = 0.14) {
+// Raster con borde suavizado (feathering) para evitar cortes cuadrados duros sobre lagos o valles,
+// y con opacidad viva (la de los controles) para no tapar el mapa base.
+function raster(color, feather = 0.14, opKey = 'comb') {
   const c = document.createElement('canvas'); c.width = G.nx; c.height = G.ny;
   const ctx = c.getContext('2d'), img = ctx.createImageData(G.nx, G.ny);
+  const op = OPAC[opKey];
   for (let j = 0; j < G.ny; j++) {
     const wy = Math.min(j, G.ny - 1 - j) / Math.max(1, G.ny * feather);
     const fy = clamp(wy, 0.15, 1);
@@ -155,7 +173,7 @@ function raster(color, feather = 0.14) {
       if (!px) continue;
       const wx = Math.min(i, G.nx - 1 - i) / Math.max(1, G.nx * feather);
       const f = clamp(Math.min(fxOr(wx), fy), 0.15, 1);
-      img.data.set([px[0], px[1], px[2], Math.round(px[3] * f)], k * 4);
+      img.data.set([px[0], px[1], px[2], Math.round(px[3] * f * op)], k * 4);
     }
   }
   ctx.putImageData(img, 0, 0);
@@ -174,7 +192,6 @@ function construirRas() {
     lad: raster(k => (!Tr.agua[k] && Tr.sl[k] > 25 ? hexRGBA(C_LAD, 118) : null)),
     sol: raster(k => (!Tr.agua[k] && -Math.cos(Tr.ub[k] * D) > 0.5 ? [240, 170, 0, 96] : null))
   };
-  aplicarCapas();
 }
 function isoRaster(H) {
   const bandas = BANDAS.filter(h => h <= H);
@@ -186,7 +203,7 @@ function isoRaster(H) {
     const b = bandas.findIndex(h => rel <= h * 60);
     if (b < 0) continue;
     const alpha = Tr.fuel[k] === 7 ? 105 : Tr.fuel[k] === 5 ? 115 : 178;
-    d.set(hexRGBA(COL_B[b], alpha), k * 4);
+    d.set(hexRGBA(COL_B[b], alpha * OPAC.iso), k * 4);
   }
   ctx.putImageData(img, 0, 0);
   return L.imageOverlay(c.toDataURL(), [[G.s, G.w], [G.n, G.e]], { interactive: false });
@@ -197,6 +214,26 @@ function pavRaster() {
   for (let k = 0; k < G.N; k++) { const p = R.P[k]; if (p > 0.01) d.set([...hexRGB(C_PAV), Math.min(220, Math.round(p * 420))], k * 4); }
   ctx.putImageData(img, 0, 0);
   return L.imageOverlay(c.toDataURL(), [[G.s, G.w], [G.n, G.e]], { interactive: false });
+}
+
+// Suavizado de la cobertura fusionada (OSM + satélite): filtro de mayoría 3×3. Los bordes de
+// bosque/agua llegan pixelados del muestreo y las clases aisladas (ruido de nubes o de OSM)
+// disparan falsos frentes; con el modo de la vecindad el borde queda limpio.
+function suavizar(g, cls) {
+  const out = Uint8Array.from(cls);
+  for (let j = 0; j < g.ny; j++) for (let i = 0; i < g.nx; i++) {
+    const k = j * g.nx + i, cuenta = new Map();
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      const y = j + dj, x = i + di;
+      if (y < 0 || x < 0 || y >= g.ny || x >= g.nx) continue;
+      const v = cls[y * g.nx + x];
+      cuenta.set(v, (cuenta.get(v) ?? 0) + 1);
+    }
+    let mejor = cls[k], n = 0;
+    for (const [v, c] of cuenta) if (v && (c > n || (c === n && v === cls[k]))) { mejor = v; n = c; }
+    out[k] = cls[k] || mejor;
+  }
+  return out;
 }
 
 const aGeo = c => (typeof c[0] === 'number' ? [G.w + (c[0] + 0.5) * G.dLng, G.n - (c[1] + 0.5) * G.dLat] : c.map(aGeo));
@@ -243,7 +280,7 @@ function pintarFocos() {
   for (const f of focos) {
     const c = condActual(f);
     const k = G ? celdaDe(G, f.lng, f.lat) : -1;
-    const intel = evaluarFocoLocal(f, { fuelId: k >= 0 ? Tr.fuel[k] : 2, vientoKmh: c.viento });
+    const intel = evaluarFocoLocal(f, { fuelId: k >= 0 ? Tr.fuel[k] : 2, vientoKmh: c.viento, humedadPct: c.rh });
     gFoc.addLayer(L.circleMarker([f.lat, f.lng], { radius: 8, color: '#fff', weight: 2, fillColor: f.activo ? C_FOCO : '#777', fillOpacity: 1 })
       .bindTooltip(esc(`${f.nombre} · ${intel.etiquetaTipo}`), { permanent: true, direction: 'right', offset: [10, 0], className: 'etq' })
       .bindPopup(`<b>${esc(f.nombre)}</b> (${esc(intel.etiquetaTipo)})<br>Inicio ${horaDe(T0 + f.min * MIN)}, severidad ${esc(f.intensidad)}<br>Viento desde ${c.dirViento}° (${cardinal(c.dirViento)}), ${c.viento} km/h<br>Ráfagas ${c.raf} km/h, humedad ${c.humedad}%<br>${esc(intel.nota)}`));
@@ -256,7 +293,7 @@ function renderFocos() {
     const fuera = G && celdaDe(G, f.lng, f.lat) < 0;
     const k = G ? celdaDe(G, f.lng, f.lat) : -1;
     const agua = G ? aguaCercana(G, Tr, f.lng, f.lat) : null;
-    const intel = evaluarFocoLocal(f, { fuelId: k >= 0 ? Tr.fuel[k] : 2, vientoKmh: c.viento });
+    const intel = evaluarFocoLocal(f, { fuelId: k >= 0 ? Tr.fuel[k] : 2, vientoKmh: c.viento, humedadPct: c.rh });
     return `<div class="foco" style="border-left-color:${f.activo ? C_FOCO : '#777'}">
       <div class="fila"><b>${esc(f.nombre)}</b><button class="x" data-del="${f.id}" aria-label="Eliminar ${esc(f.nombre)}">×</button></div>
       <div class="fila">
@@ -428,23 +465,26 @@ async function cargarAreaB(b, ajustar = true) {
   $('areaEstado').textContent = 'Cargando relieve, coberturas y satélite…';
   try {
     const [z, cov, sat] = await Promise.all([cargarRelieve(g, zm), cargarCobertura(g), satDe(g)]);
-    const fin = new Uint8Array(g.N), agua = new Uint8Array(g.N);
-    let con = 0;
+    const agua = new Uint8Array(g.N);
+    let sinSuavizar = new Uint8Array(g.N);
     for (let k = 0; k < g.N; k++) {
       const o = cov.cls[k], s = sat.cls ? sat.cls[k] : 0;
-      const v = (o === 8 || o === 5 || o === 7) ? o : s === 8 ? 8 : s ? s : o;
-      fin[k] = v;
-      if (v) con++;
-      if (v === 8) agua[k] = 1;
+      sinSuavizar[k] = (o === 8 || o === 5 || o === 7) ? o : s === 8 ? 8 : s ? s : o;
     }
-    G = g; Tr = { z, fuel: fin, agua, ...derivadas(g, z) }; PR = preparar(G, Tr);
+    const fin = suavizar(g, sinSuavizar);
+    let con = 0;
+    for (let k = 0; k < g.N; k++) { if (fin[k]) con++; if (fin[k] === 8) agua[k] = 1; }
+    const vias = mascaraVias(g, cov.vias);
+    viasInfo = { cortadas: vias.cortadas, ripio: cov.vias?.filter(v => v.ripio).length ?? 0 };
+    G = g; Tr = { z, fuel: fin, agua, viasMask: vias.mask, ...derivadas(g, z) }; PR = preparar(G, Tr);
     cobPct = 100 * con / g.N;
     R = Rsin = CAP = null; obsoleto = true;
-    construirRas();
+    construirRas(); aplicarCapas();
     if (ajustar) map.fitBounds([[g.s, g.w], [g.n, g.e]], { padding: [12, 12] });
     areaKm = { x: sx / 1000, y: sy / 1000 };
     renderFocos(); correr();
-    $('areaEstado').textContent = `Área ${(sx / 1000).toFixed(1)} × ${(sy / 1000).toFixed(1)} km, celda ${cell} m (${g.nx} × ${g.ny}). Con dato: ${cobPct.toFixed(0)}%. ${sat.msg}` + (cov.ok ? '' : ' OpenStreetMap no respondió.') + (recorte ? ` ${recorte}` : '');
+    const viasTxt = viasInfo.cortadas ? ` Calles/ripio como barrera: ${fmtNum(viasInfo.cortadas)} celdas.` : '';
+    $('areaEstado').textContent = `Área ${(sx / 1000).toFixed(1)} × ${(sy / 1000).toFixed(1)} km, celda ${cell} m (${g.nx} × ${g.ny}). Con dato: ${cobPct.toFixed(0)}%. ${sat.msg}${viasTxt}` + (cov.ok ? '' : ' OpenStreetMap no respondió.') + (recorte ? ` ${recorte}` : '');
     pintarResSat(); resumenPasos();
     return true;
   } catch {
@@ -537,20 +577,54 @@ function pintarParams() {
   $('infoTxt').innerHTML = `Viento global de respaldo desde ${g.dir}° ${cardinal(g.dir)}, ${g.vel} km/h<br>Humedad ${g.hum}%`;
 }
 document.querySelectorAll('#params input').forEach(r => r.addEventListener('input', () => { pintarParams(); obsoleto = true; renderFocos(); actualizarEstado(); }));
+
+// --- Mapa: preajustes, base, capas y opacidad (todo persistente) ---
+function pintarChips() { document.querySelectorAll('.chip[data-preset]').forEach(c => c.classList.toggle('activo', c.dataset.preset === MAPA.preset)); }
+function pintarCapas() { document.querySelectorAll('[data-capa]').forEach(c => { c.checked = !!MAPA.capas[c.dataset.capa]; }); }
+function guardarMapa() { guardarJSON(KEY_MAPA, { preset: MAPA.preset, base: MAPA.base, capas: MAPA.capas, opacidadIso: OPAC.iso, opacidadComb: OPAC.comb }); }
+document.querySelectorAll('.chip[data-preset]').forEach(c => c.addEventListener('click', () => {
+  MAPA = aplicarPreajuste(c.dataset.preset, MAPA);
+  OPAC.iso = clamp(+MAPA.opacidadIso || 0.8, 0.2, 1);
+  OPAC.comb = clamp(+MAPA.opacidadComb || 0.55, 0.1, 1);
+  ponerBase(MAPA.base);
+  pintarChips(); pintarCapas(); pintarOpacidad(); construirRas(); aplicarCapas(); guardarMapa();
+}));
+document.querySelectorAll('[name=base]').forEach(r => r.addEventListener('change', () => {
+  if (r.value === 'sat') {              // el satélite no es una capa base: equivale al preajuste Satélite
+    MAPA = aplicarPreajuste('satelite', MAPA);
+    OPAC.iso = clamp(+MAPA.opacidadIso || 0.8, 0.2, 1);
+    OPAC.comb = clamp(+MAPA.opacidadComb || 0.55, 0.1, 1);
+    ponerBase(MAPA.base);
+    pintarChips(); pintarCapas(); pintarOpacidad(); construirRas(); aplicarCapas(); guardarMapa();
+    return;
+  }
+  MAPA.preset = null; ponerBase(r.value); pintarChips(); guardarMapa();
+}));
+function pintarOpacidad() {
+  $('opIso').value = Math.round(OPAC.iso * 100);
+  $('opIsoTxt').textContent = `${Math.round(OPAC.iso * 100)}%`;
+  $('opComb').value = Math.round(OPAC.comb * 100);
+  $('opCombTxt').textContent = `${Math.round(OPAC.comb * 100)}%`;
+}
+$('opIso').addEventListener('input', () => { OPAC.iso = +$('opIso').value / 100; $('opIsoTxt').textContent = `${$('opIso').value}%`; construirRas(); aplicarCapas(); pintarSim(clamp(+$('horizonte').value, 1, MAXH)); guardarMapa(); });
+$('opComb').addEventListener('input', () => { OPAC.comb = +$('opComb').value / 100; $('opCombTxt').textContent = `${$('opComb').value}%`; construirRas(); aplicarCapas(); guardarMapa(); });
 document.querySelectorAll('[data-capa]').forEach(c => {
-  c.checked = CAPAS[c.dataset.capa];
-  c.onchange = () => { CAPAS[c.dataset.capa] = c.checked; aplicarCapas(); };
+  c.addEventListener('change', () => { MAPA.capas[c.dataset.capa] = c.checked; MAPA.preset = null; pintarChips(); aplicarCapas(); guardarMapa(); });
 });
 function aplicarCapas() {
   Object.values(RAS).forEach(l => l.remove()); gIso.remove(); gPav.remove();
-  for (const k of ['lad', 'sol', 'comb']) if (CAPAS[k] && RAS[k]) RAS[k].addTo(map);
-  if (CAPAS.pav) gPav.addTo(map);
-  if (CAPAS.iso) gIso.addTo(map);
+  const cap = k => MAPA.capas[k] ?? true;
+  for (const k of ['lad', 'sol', 'comb']) if (cap(k) && RAS[k]) RAS[k].addTo(map);
+  if (cap('pav')) gPav.addTo(map);
+  if (cap('iso')) gIso.addTo(map);
   gCf.addTo(map); gBorr.addTo(map); gEtq.addTo(map); gFoc.addTo(map);
 }
+$('btnRecargarSat').onclick = () => { if (G) { aviso('Recargando el área con satélite fresco…'); cargarAreaB(areaCargada(), false); } };
+$('btnLimpiarCacheSat').onclick = () => { try { localStorage.removeItem('simulador.sat.v1'); } catch { /* sin acceso */ } aviso('Caché de satélite vaciada: la próxima carga la pide de nuevo.'); };
+
 function vectoresDe(i) {
   const f = R.act[i], c = f.hc[0], k = celdaDe(G, f.lng, f.lat), intel = R.intels[i];
-  const mult = (INT[f.intensidad] ?? 1) * intel.factorVelocidad;
+  const mult = intel.factorVelocidad;
   const c0 = PR.base[k] * c.fH * (1 + 0.25 * c.Ihr * PR.sun[k]);
   for (let b = 0; b < 360; b += 45) {
     const v = Math.min(2.4, velocidad(c0, Tr.sl[k], Tr.ub[k], b, c) * mult);
@@ -570,7 +644,7 @@ function pintarLeyenda(H) {
   const horas = BANDAS.filter(h => h <= H);
   const cob = [[1, 'Bosque'], [2, 'Matorral'], [3, 'Pastizal'], [5, 'Urbano (contención)'], [7, 'Humedal'], [8, 'Agua']];
   $('leyendaCuerpo').innerHTML = `<div class="grupo">Llegada del frente</div>
-    ${horas.map((h, i) => `<div>${sw(`background:${COL_B[i]};opacity:.8`)}${h} h${R ? `: llega hasta las ${horaDe(T0 + h * 60 * MIN)}` : ''}</div>`).join('')}
+    ${horas.map((h, i) => `<div>${sw(`background:${COL_B[i]};opacity:.8`)}${h} h${R ? `: hasta las ${horaDe(T0 + h * 60 * MIN)}` : ''}</div>`).join('')}
     <div>${sw('background:#fff;border:2px dashed ' + C_FUS)}Zona de fusión de frentes</div>
     <div>${sw(`background:${C_PAV};opacity:.75`)}Probabilidad de salto de pavesas</div>
     <div>${sw(`background:${C_LAD};opacity:.5`)}Laderas críticas (&gt; 25°)</div>
@@ -587,7 +661,8 @@ function pintarSim(H) {
   pintarLeyenda(H);
   if (!R || !CAP) return;
   gIso.addLayer(isoRaster(H));
-  const mostrarEtq = map.getZoom() >= 12;
+  // Etiquetas de hora solo al acercar (>= 14) y sin apilarse: una por banda, en la punta del frente.
+  const mostrarEtq = map.getZoom() >= 14;
   let prevPt = null;
   CAP.bands.forEach(([h, f], i) => {
     gIso.addLayer(L.geoJSON(f, { style: { color: COL_B[i], weight: 1.4, fill: false } }));
@@ -595,7 +670,7 @@ function pintarSim(H) {
     if (p && mostrarEtq) {
       const cerca = prevPt && distKm(prevPt[0], prevPt[1], p[0], p[1]) < 0.45;
       if (!cerca) {
-        gEtq.addLayer(L.marker(p, { interactive: false, keyboard: false, icon: L.divIcon({ className: 'etq-div', html: `${h}h · ${horaDe(T0 + h * 60 * MIN)}`, iconSize: null }) }));
+        gEtq.addLayer(L.marker(p, { interactive: false, keyboard: false, icon: L.divIcon({ className: 'etq-div', html: `${h} h`, iconSize: null }) }));
         prevPt = p;
       }
     }
@@ -621,10 +696,10 @@ function diag(H) {
     fila('Fusión de frentes', R.contacto == null ? 'Sin contacto dentro del horizonte' : `Contacto estimado a las ${horaDe(T0 + R.contacto * MIN)}`),
     fila('Viento entre focos', variable ? 'Variable' : 'Uniforme'),
     fila('Velocidad máx. teórica', `${R.vmax.toFixed(1)} km/h con ráfagas, en ${esc(R.vmaxFoco)}`),
-    fila('Salto de pavesas', `Hasta ${Math.round(R.pmax * 100)}% de probabilidad en una celda`),
-    fila('Coberturas con dato', `${cobPct.toFixed(0)}% del área`)
+    fila('Salto de pavesas', `Hasta ${Math.round(R.pmax * 100)}% de probabilidad en una celda`)
   ];
-  if (Rsin && Rsin.area > 0) filas.push(fila('Con cortafuegos', `${fmtNum(R.area)} ha frente a ${fmtNum(Rsin.area)} ha sin ellos: reducción de ${Math.round(100 * (1 - R.area / Rsin.area))}%`));
+  if (viasInfo.cortadas) filas.push(fila('Barrera de calles', `${fmtNum(viasInfo.cortadas)} celdas frenadas`));
+  if (cobPct) filas.push(fila('Coberturas con dato', `${cobPct.toFixed(0)}% del área`));
   el.innerHTML = `<dl class="kv">${filas.join('')}</dl>`
     + (variable ? callout('aviso', 'Viento variable entre focos', `Hasta ${dd.toFixed(0)}° y ${dv.toFixed(0)} km/h de diferencia.`) : '')
     + (H >= 6 ? callout('info', 'Horizonte largo', 'Los pronósticos de 6 h o más pierden precisión.') : '');
@@ -636,7 +711,11 @@ function correr() {
   const activos = lista.filter(f => f.activo);
   const rafRef = Math.max(g.raf, ...activos.flatMap(f => f.hc.map(c => c.raf)));
   const mk = cfs.length ? mascaraCortafuegos(G, Tr, cfs, rafRef) : null;
-  mask = mk?.mask ?? null; cfStats = mk?.stats ?? [];
+  mask = null; cfStats = mk?.stats ?? [];
+  if (mk?.mask || Tr.viasMask) {                      // barreras combinadas: cortafuegos + calles/ripio
+    mask = new Float32Array(G.N).fill(1);
+    for (let k = 0; k < G.N; k++) mask[k] = Math.min(mk?.mask?.[k] ?? 1, Tr.viasMask?.[k] ?? 1);
+  }
   R = activos.length ? simular(G, Tr, lista, H, mask) : null;
   Rsin = R && mask ? simular(G, Tr, lista, H, null) : null;
   CAP = R ? calcularCapas(H) : null;
@@ -672,7 +751,7 @@ $('btnSim').onclick = async () => {
   if (!R && !focos.length && G) aviso('Primero agregá un foco: tocá “Añadir foco” y marcá en el mapa dónde empieza el fuego.');
 };
 $('btnPav').onclick = () => {
-  CAPAS.pav = true; document.querySelector('[data-capa="pav"]').checked = true; aplicarCapas();
+  MAPA.capas.pav = true; MAPA.preset = null; pintarCapas(); pintarChips(); aplicarCapas(); guardarMapa();
   if (R) aviso(`Probabilidad máxima de salto por pavesas: ${Math.round(R.pmax * 100)}%.`);
 };
 $('btnLimpiar').onclick = () => {
@@ -805,6 +884,17 @@ $('btnTema').onclick = () => aplicarTema(raiz.dataset.tema === 'oscuro' ? 'claro
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', e => { try { if (!localStorage.getItem('simulador.tema')) aplicarTema(e.matches ? 'oscuro' : 'claro', false); } catch { /* sin acceso */ } });
 aplicarTema(raiz.dataset.tema || 'claro', false);
 
+// Contraste alto (accesibilidad): bordes y texto reforzados sobre el mapa, para verlo con sol
+// directo o con visión baja. Se guarda aparte del tema claro/oscuro.
+function aplicarContraste(on, guardar) {
+  raiz.dataset.contraste = on ? 'alto' : 'normal';
+  $('btnContraste').setAttribute('aria-pressed', String(on));
+  if (guardar) { try { localStorage.setItem('simulador.contraste', on ? 'alto' : 'normal'); } catch { /* sin espacio */ } }
+}
+let contrasteActual = (() => { try { return localStorage.getItem('simulador.contraste') === 'alto'; } catch { return false; } })();
+$('btnContraste').onclick = () => { contrasteActual = !contrasteActual; aplicarContraste(contrasteActual, true); };
+aplicarContraste(contrasteActual, false);
+
 function alternarLeyenda(abrir) { $('leyenda').classList.toggle('cerrada', !abrir); $('btnLeyenda').setAttribute('aria-expanded', String(abrir)); }
 $('btnLeyenda').onclick = () => alternarLeyenda($('leyenda').classList.contains('cerrada'));
 if (innerWidth < 760) alternarLeyenda(false);
@@ -819,6 +909,10 @@ addEventListener('offline', estadoRed);
 
 renderFocos();
 pintarParams();
+pintarChips();
+pintarCapas();
+pintarOpacidad();
+ponerBase(MAPA.base);
 aplicarCapas();
 setModo('nav');
 pintarLeyenda(MAXH);

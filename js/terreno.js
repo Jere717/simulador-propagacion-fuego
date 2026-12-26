@@ -1,5 +1,8 @@
 // Datos del territorio sin API key: relieve global, coberturas reales y búsqueda de lugares.
 // Relieve: AWS Terrain Tiles (formato Terrarium). Coberturas: OpenStreetMap vía Overpass. Lugares: Open-Meteo.
+// Desde v2: también pide calles pavimentadas y de ripio (vías) de la vista, que actúan como barreras.
+// Para no saturar los espejos de Overpass: un solo pedido por área, timeout corto, y al fallar un
+// espejo se prueba el otro; nunca se repite el pedido mientras el área no cambie (lo cachea el SW).
 const D = Math.PI / 180;
 const TERR = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/';
 const OVP = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
@@ -45,21 +48,30 @@ function idDe(t) {
   return 0;
 }
 
-// Coberturas: polígonos y cursos de agua de OSM, dibujados en un canvas de la grilla (cada clase con su rojo = id*30).
+// Coberturas y vías: polígonos, cursos de agua y calles de OSM, dibujados en un canvas de la grilla
+// (cada clase con su rojo = id*30). Las vías van en un canvas aparte (verde = ancho de calle) para
+// no pisar las clases. Un solo query por área con timeout corto para no colgar un espejo de Overpass.
 export async function cargarCobertura(G) {
   const bb = `${G.s},${G.w},${G.n},${G.e}`;
-  const q = `[out:json][timeout:25];(way["natural"~"water|wetland|wood|scrub|heath|grassland|bare_rock|sand|scree"](${bb});way["landuse"~"forest|meadow|grass|farmland|orchard|vineyard|residential|industrial|commercial|retail|quarry|reservoir|basin"](${bb});way["waterway"~"^(river|canal)$"](${bb}););out geom;`;
+  const q = `[out:json][timeout:25];(way["natural"~"water|wetland|wood|scrub|heath|grassland|bare_rock|sand|scree"](${bb});way["landuse"~"forest|meadow|grass|farmland|orchard|vineyard|residential|industrial|commercial|retail|quarry|reservoir|basin"](${bb});way["waterway"~"^(river|canal)$"](${bb});way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|service|track)$"](${bb}););out geom;`;
   let data = null;
   for (const u of OVP) {
     try { const r = await fetch(`${u}?data=${encodeURIComponent(q)}`); if (r.ok) { data = await r.json(); break; } } catch { /* prueba el siguiente servidor */ }
   }
-  const cls = new Uint8Array(G.N);
-  if (!data) return { cls, ok: false };
+  const cls = new Uint8Array(G.N), vias = [];
+  if (!data) return { cls, vias, ok: false };
   const c = document.createElement('canvas'); c.width = G.nx; c.height = G.ny;
   const ctx = c.getContext('2d');
+  // Camino (highway): barrera lineal, nunca pisa el canvas de clases (dibujarlo borraría la cobertura de debajo).
+  const anchoVia = { motorway: 22, trunk: 18, primary: 14, secondary: 11, tertiary: 9, unclassified: 7, residential: 7, service: 5, track: 4 };
   const els = (data.elements ?? []).map(e => ({ e, t: e.tags ?? {}, id: idDe(e.tags ?? {}) }))
-    .filter(x => x.id && x.e.geometry?.length > 1).sort((a, b) => a.id - b.id);
+    .filter(x => (x.id || x.t.highway) && x.e.geometry?.length > 1).sort((a, b) => a.id - b.id);
   for (const { e, t, id } of els) {
+    if (t.highway) {
+      vias.push({ ripio: t.highway === 'track', ancho: anchoVia[t.highway] ?? 6, pts: e.geometry.map(p => [p.lon, p.lat]) });
+      continue;                     // la vía no pinta cobertura: solo corta el avance en motor.js
+    }
+    if (!id) continue;
     const g = e.geometry;
     ctx.beginPath();
     g.forEach((p, i) => { const x = (p.lon - G.w) / G.dLng, y = (G.n - p.lat) / G.dLat; if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
@@ -72,8 +84,8 @@ export async function cargarCobertura(G) {
     }
   }
   const img = ctx.getImageData(0, 0, G.nx, G.ny).data;
-  for (let k = 0; k < G.N; k++) if (img[k * 4 + 3] >= 128) cls[k] = Math.min(8, Math.round(img[k * 4] / 30));
-  return { cls, ok: true };
+  for (let k = 0; k < G.N; k++) if (img[k * 4 + 3] >= 128) cls[k] = Math.min(8, Math.round(img[k * 4 + 0] / 30));
+  return { cls, vias, ok: true };
 }
 
 // Búsqueda de lugares (nombre → coordenadas) con el geocodificador público de Open-Meteo (sin clave).

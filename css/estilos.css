@@ -54,6 +54,27 @@
   color-scheme: dark;
 }
 
+/* Contraste alto: refuerza texto, bordes y elementos de mapa (isócronas, etiquetas, cajas)
+   sin tocar los colores semánticos del tema. Para ver el mapa a pleno sol o con visión baja. */
+[data-contraste="alto"] {
+  --tinta: #000;
+  --tinta-2: #1c1c1c;
+  --borde: #000;
+  --borde-fuerte: #000;
+  --sombra: 0 0 0 2px #000, 0 6px 20px rgba(0, 0, 0, .5);
+}
+[data-tema="oscuro"][data-contraste="alto"] {
+  --tinta: #fff;
+  --tinta-2: #f0f0f0;
+  --borde: #fff;
+  --borde-fuerte: #fff;
+}
+[data-contraste="alto"] .caja { border-width: 2.5px; font-weight: 600; }
+[data-contraste="alto"] .etq-div { border-width: 2.5px; font-size: 12.5px; }
+[data-contraste="alto"] .leaflet-container path { stroke-opacity: 1 !important; }
+[data-contraste="alto"] .etq { border-width: 2.5px; font-weight: 700; }
+[data-contraste="alto"] button { border-width: 2px; }
+
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; }
@@ -83,6 +104,7 @@ header h1 small { display: block; margin-top: 2px; font-family: var(--cuerpo); f
   color: #fff; background: rgba(255, 255, 255, .08); border: 1.5px solid rgba(255, 255, 255, .45); border-radius: var(--r-ctl);
 }
 .btn-ico:hover { background: rgba(255, 255, 255, .18); }
+.btn-ico[aria-pressed="true"] { background: rgba(255, 255, 255, .3); border-color: #fff; }
 .pill {
   display: inline-flex; align-items: center; gap: 7px; padding: 4px 12px; border-radius: 999px;
   font-size: .8rem; font-weight: 700; background: #fff; color: var(--ok); white-space: nowrap;
@@ -143,6 +165,8 @@ input[type=text], input[type=search], input[type=password], input[type=url], inp
   background: var(--sup); border: 1.5px solid var(--borde-fuerte); border-radius: var(--r-ctl);
 }
 input[type=checkbox], input[type=radio] { width: 22px; height: 22px; margin: 0; flex: none; accent-color: var(--btn); }
+input[type=radio][value="sat"] { opacity: .5; }
+input[type=range] { accent-color: var(--btn); width: 100%; }
 fieldset { margin: 0 0 12px; padding: 4px 12px 8px; border: 1.5px solid var(--borde); border-radius: var(--r-card); }
 legend { padding: 0 6px; font-size: .92rem; font-weight: 700; }
 .ayuda { font-size: .85rem; line-height: 1.4; color: var(--tinta-2); }
@@ -218,6 +242,7 @@ button.peligro { width: 100%; color: var(--error); border-color: var(--error); b
 .etq-div { padding: 2px 7px; font: 700 11.5px var(--cuerpo); color: #fff; white-space: nowrap; background: rgba(20, 32, 26, .92); border: 1px solid #fff; border-radius: var(--r-chip); }
 .etq-div::before { display: none; }
 [data-tema="oscuro"] .leaflet-tile-pane { filter: brightness(.74) contrast(1.05) saturate(.85); }
+[data-contraste="alto"] .leaflet-tile-pane { filter: contrast(1.22) saturate(1.15); }
 
 #aviso {
   position: fixed; z-index: 4000; left: 50%; bottom: calc(22px + env(safe-area-inset-bottom)); transform: translateX(-50%) translateY(8px);
@@ -250,3 +275,7 @@ button.peligro { width: 100%; color: var(--error); border-color: var(--error); b
 .presets { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
 .chip { min-height: 34px; padding: 4px 10px; font-size: .8rem; border-radius: 999px; }
 .chip.activo { color: var(--btn-fg); background: var(--btn); border-color: var(--btn); }
+
+/* Imágenes raster (coberturas, isócronas, pavesas): image-rendering suave para que el
+   feathering del borde no quede pixelado al acercar. */
+.leaflet-image-layer { image-rendering: auto; }

@@ -1,6 +1,6 @@
-const SHELL = 'simul-shell-v7', RUN = 'simul-run-v6', MAX_RUN = 2500;
+const SHELL = 'simul-shell-v8', RUN = 'simul-run-v7', MAX_RUN = 2500;
 const PRECACHE = [
-  './', './index.html', './css/estilos.css', './js/app.js', './js/motor.js', './js/inteligencia-foco.js', './js/terreno.js', './js/sat.js', './js/buscador.js',
+  './', './index.html', './css/estilos.css', './js/app.js', './js/motor.js', './js/inteligencia-foco.js', './js/terreno.js', './js/sat.js', './js/buscador.js', './js/presets-mapa.js',
   './manifest.json', './icons/icon-192.png', './icons/icon-512.png',
   'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css',
   'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js',

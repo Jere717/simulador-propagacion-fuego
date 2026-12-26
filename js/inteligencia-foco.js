@@ -1,5 +1,7 @@
 // Inteligencia local de foco: evita exagerar incendios estructurales o urbanos
 // cuando no hay continuidad vegetal, y calibra alcance de pavesas y severidad.
+// Desde v2: la humedad relativa apaga la ventana de pavesas (con RH alta no hay salto),
+// y las notas se escriben sin jerga para operadores que no son bomberos forestales.
 
 export const TIPOS_FOCO = {
   forestal: {
@@ -56,6 +58,8 @@ export function evaluarFocoLocal(foco, entorno = {}) {
   const cob = entorno.cobertura ?? nombreCobertura(fuelId);
   const densidad = clamp01(entorno.densidadArbolado ?? estimarDensidadArbolado(fuelId));
   const vientoKmh = Math.max(0, entorno.vientoKmh ?? 0);
+  // Humedad relativa del aire (0-100). Con aire húmedo las pavesas se apagan en el vuelo.
+  const rh = clamp(entorno.humedadPct ?? 40, 0, 100);
 
   const penCob = ({
     agua: 0.0,
@@ -74,14 +78,31 @@ export function evaluarFocoLocal(foco, entorno = {}) {
     : (0.55 + 0.45 * densidad);
 
   const factorVelocidad = clamp(cfg.factorPropagacion * multSev * penCob * continuidad, 0.04, 1.85);
-  const pavesasActivas = vientoKmh >= 24 || (tipoKey !== 'estructura' && sev === 'alta');
+  // Ventana de pavesas: viento sostenido fuerte Y aire seco. Con RH >= 60 % la brasa se apaga
+  // en el vuelo; entre 30 % y 60 % decae linealmente; bajo 30 % está abierta.
+  const ventanaRh = rh >= 60 ? 0 : clamp((60 - rh) / 30, 0, 1);
+  const pavesasActivas = vientoKmh >= 24 && ventanaRh > 0.15 || (tipoKey !== 'estructura' && sev === 'alta' && ventanaRh > 0.15);
   const radioPavesasM = pavesasActivas
-    ? cfg.alcancePavesasM * clamp((vientoKmh - 15) / 35, 0.2, 1.75) * (0.35 + 0.65 * densidad)
+    ? cfg.alcancePavesasM * clamp((vientoKmh - 15) / 35, 0.2, 1.75) * (0.35 + 0.65 * densidad) * ventanaRh
     : 0;
 
   const riesgoEstructural = tipoKey === 'estructura'
     ? clamp01(0.65 * multSev)
     : clamp01(0.35 * multSev * (1 - densidad * 0.45));
+
+  const notas = {
+    estructuraUrbano: 'Foco en una casa: no se propaga solo. Avanza solo si hay vegetación pegada o pavesas con viento fuerte.',
+    interfaz: 'Barrio junto a vegetación: el fuego puede saltar del pasto al bosque y de vuelta a las casas. Vigilar ráfagas.',
+    forestalSeco: 'Foco en vegetación con aire seco: avance rápido y pavesas de largo alcance.',
+    forestal: 'Foco en vegetación: propagación estándar, atenta a la pendiente y al viento.'
+  };
+  const nota = tipoKey === 'estructura' && (cob === 'urbano' || cob === 'roca')
+    ? notas.estructuraUrbano
+    : tipoKey === 'interfaz'
+      ? notas.interfaz
+      : ventanaRh >= 0.9 && tipoKey === 'forestal'
+        ? notas.forestalSeco
+        : notas.forestal;
 
   return {
     tipoKey,
@@ -90,10 +111,7 @@ export function evaluarFocoLocal(foco, entorno = {}) {
     factorVelocidad,
     radioPavesasM: Math.round(radioPavesasM),
     riesgoEstructural,
-    nota: tipoKey === 'estructura' && cob === 'urbano'
-      ? 'Foco estructural acotado: baja propagación automática sin continuidad vegetal.'
-      : tipoKey === 'interfaz'
-        ? 'Interfaz urbano-forestal: vigilar bordes con matorral/bosque y ráfagas.'
-        : 'Comportamiento forestal estándar.'
+    ventanaRh: Math.round(ventanaRh * 100) / 100,
+    nota
   };
 }
