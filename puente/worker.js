@@ -11,6 +11,7 @@
 // Seguridad: el ID y el secreto de tu cliente pasan por tu propio Worker (el token se pide a través de él).
 // ORIGENES limita qué sitios pueden usar tu puente; poné solo el sitio donde publicás el simulador.
 const ORIGENES = [
+  'https://simulador-propagacion-fuego.gasparcardenas093.workers.dev', // solo si el Worker sirve el HTML
   'https://TU-USUARIO.github.io',
   'http://localhost:8000',
   'http://127.0.0.1:5500',
