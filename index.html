@@ -172,18 +172,30 @@ try {
       <details class="paso extra" id="pasoCapas">
         <summary><span class="num"><svg class="ico" aria-hidden="true"><use href="#i-panel"/></svg></span><span class="tit">Capas y mapa base</span><span class="res"></span><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg></summary>
         <div class="cuerpo">
-          <fieldset>
-            <legend>Capas del terreno</legend>
-            <label class="linea"><input type="checkbox" data-capa="iso"> Isócronas por hora y flechas de avance</label>
-            <label class="linea"><input type="checkbox" data-capa="lad"> Laderas críticas (pendiente mayor a 25°)</label>
-            <label class="linea"><input type="checkbox" data-capa="sol"> Orientación solar (aspecto)</label>
-            <label class="linea"><input type="checkbox" data-capa="comb"> Coberturas (satélite y OpenStreetMap)</label>
-            <label class="linea"><input type="checkbox" data-capa="pav"> Probabilidad de salto de pavesas</label>
-          </fieldset>
-          <fieldset>
-            <legend>Mapa base</legend>
+          <fieldset id="gestorMapas">
+            <legend>Gestión de mapas y preajustes</legend>
+            <div class="presets" role="group" aria-label="Preajustes de mapa">
+              <button type="button" class="chip" data-preset="frente">Frente activo</button>
+              <button type="button" class="chip" data-preset="wui">Barrio / WUI</button>
+              <button type="button" class="chip" data-preset="satelite">Satélite</button>
+              <button type="button" class="chip" data-preset="terreno">Terreno crítico</button>
+              <button type="button" class="chip" data-preset="limpio">Limpio</button>
+            </div>
+
             <label class="linea"><input type="radio" name="base" value="topo" checked> Relieve (OpenTopoMap)</label>
             <label class="linea"><input type="radio" name="base" value="osm"> Calles (OpenStreetMap)</label>
+            <label class="linea"><input type="radio" name="base" value="sat"> Satélite Sentinel-2 (si hay puente/credenciales)</label>
+
+            <label class="rango">Opacidad isócronas <b id="opIsoTxt">80%</b>
+              <input type="range" id="opIso" min="20" max="100" step="5" value="80"></label>
+            <label class="rango">Opacidad coberturas / satélite <b id="opCombTxt">55%</b>
+              <input type="range" id="opComb" min="10" max="100" step="5" value="55"></label>
+
+            <div class="grid">
+              <button type="button" id="btnRecargarSat" class="sec">Recargar Sentinel-2</button>
+              <button type="button" id="btnLimpiarCacheSat" class="sec">Limpiar caché sat</button>
+            </div>
+            <p id="satMapaEstado" class="ayuda">Origen: OpenStreetMap + caché local.</p>
           </fieldset>
         </div>
       </details>

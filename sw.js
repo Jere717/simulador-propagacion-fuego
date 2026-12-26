@@ -1,10 +1,6 @@
-// Service Worker. Al cambiar archivos de la app, subí la versión del shell (v6 a v7) para forzar la actualización.
-// El caché de uso (RUN) conserva las teselas y coberturas ya visitadas: no se borra al actualizar la app.
-// Caché de uso: relieve (teselas Terrarium), coberturas (Overpass) y mapa base. Así una zona visitada
-// con conexión vuelve a cargarse sin red.
-const SHELL = 'simul-shell-v6', RUN = 'simul-run-v5', MAX_RUN = 2500;
+const SHELL = 'simul-shell-v7', RUN = 'simul-run-v6', MAX_RUN = 2500;
 const PRECACHE = [
-  './', './index.html', './css/estilos.css', './js/app.js', './js/motor.js', './js/terreno.js', './js/sat.js', './js/buscador.js',
+  './', './index.html', './css/estilos.css', './js/app.js', './js/motor.js', './js/inteligencia-foco.js', './js/terreno.js', './js/sat.js', './js/buscador.js',
   './manifest.json', './icons/icon-192.png', './icons/icon-512.png',
   'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css',
   'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js',
@@ -42,7 +38,6 @@ self.addEventListener('fetch', e => {
   }
 });
 
-// Caché primero: si no está, va a la red y guarda la copia. Sin red, devuelve el index en navegación.
 async function porCache(req, nombre, max) {
   const c = await caches.open(nombre);
   const hit = await c.match(req);
@@ -63,7 +58,6 @@ async function porCache(req, nombre, max) {
   }
 }
 
-// Red primero (datos que cambian, como coberturas de OSM): si falla, usa la última copia guardada.
 async function redPrimero(req, nombre, max) {
   const c = await caches.open(nombre);
   try {
