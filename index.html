@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Simulador de propagación multifoco</title>
+<meta name="theme-color" content="#173d2e">
+<meta name="color-scheme" content="light dark">
+<meta name="description" content="Simulación de propagación de incendios con relieve, agua y vegetación reales, satélite Sentinel-2, pronóstico horario y cortafuegos. Funciona offline en zonas ya visitadas.">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png">
+<script>
+// Tema antes del primer dibujo, para que no parpadee: lo guardado, o el del sistema.
+try {
+  const t = localStorage.getItem('simulador.tema');
+  document.documentElement.dataset.tema = t === 'claro' || t === 'oscuro' ? t : (matchMedia('(prefers-color-scheme: dark)').matches ? 'oscuro' : 'claro');
+} catch { document.documentElement.dataset.tema = 'claro'; }
+</script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<link rel="stylesheet" href="css/estilos.css">
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
+    <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+    <symbol id="i-tema" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor"/></symbol>
+    <symbol id="i-buscar" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></symbol>
+    <symbol id="i-gps" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6.5-5.4-6.5-10.5a6.5 6.5 0 0 1 13 0C18.5 15.6 12 21 12 21z"/><circle cx="12" cy="10.5" r="2.2"/></symbol>
+    <symbol id="i-reloj" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-llama" viewBox="0 0 24 24"><path d="M12 2.5c.8 3.6 5.5 5.6 5.5 10.7a5.5 5.5 0 0 1-11 0c0-2.3 1-3.8 2.3-5 .1 2.2 1 3.1 2.1 3.2C10.2 9.2 10.2 5.6 12 2.5z"/></symbol>
+    <symbol id="i-sat" viewBox="0 0 24 24"><path d="m8 8 3-3 4 4-3 3zM14 14l3-3 4 4-3 3z"/><path d="M3 21l5-5M10 12l2 2M5 11a8 8 0 0 0 8 8"/></symbol>
+    <symbol id="i-ayuda" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.6 2.6 0 1 1 3.7 2.3c-.8.4-1.2 1-1.2 1.8M12 17h.01"/></symbol>
+  </defs>
+</svg>
+
+<header>
+  <button id="btnPanel" class="btn-ico" aria-label="Mostrar u ocultar el panel"><svg class="ico" aria-hidden="true"><use href="#i-panel"/></svg><span class="rot">Panel</span></button>
+  <svg class="marca" viewBox="0 0 32 32" aria-hidden="true">
+    <path d="M3 21c2-8 8-13 15-13s11 5 11 11-6 9-13 9S2 27 3 21z" fill="none" stroke="currentColor" stroke-width="1.5" opacity=".5"/>
+    <path d="M8 21c1.6-5 5-8 10-8 4 0 6.5 3 6.5 6.5S21 25 16.5 25 7 24.5 8 21z" fill="none" stroke="currentColor" stroke-width="1.5" opacity=".8"/>
+    <path d="M17 5.5c.9 3 3.8 4.3 3.8 7.7a4.2 4.2 0 0 1-8.4 0c0-1.6.7-2.8 1.6-3.6.1 1.7.8 2.4 1.7 2.5C15.2 9.4 15.4 7.7 17 5.5z" fill="#ff7a45"/>
+  </svg>
+  <h1>Simulador de propagación multifoco<small>Cualquier lugar del mundo, con datos abiertos</small></h1>
+  <span id="estado-red" class="pill ok" role="status">En línea</span>
+  <button id="btnTema" class="btn-ico" aria-label="Cambiar entre tema claro y oscuro"><svg class="ico" aria-hidden="true"><use href="#i-tema"/></svg><span class="rot">Tema</span></button>
+  <button id="btnFull" class="btn-ico" aria-label="Pantalla completa"><svg class="ico" aria-hidden="true"><use href="#i-full"/></svg><span class="rot">Pantalla completa</span></button>
+</header>
+
+<main>
+  <aside id="panel" aria-label="Panel de control">
+    <div class="panel-barra">
+      <span>Panel de control</span>
+      <button id="btnCerrarPanel" class="btn-cerrar" aria-label="Cerrar el panel"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button>
+    </div>
+
+    <div class="panel-cuerpo">
+      <p class="alerta" role="note"><svg class="ico" aria-hidden="true"><use href="#i-ayuda"/></svg><span><b>Para planificar y capacitar.</b> Modelo simplificado: relieve de 50 a 90 m, coberturas de OpenStreetMap y satélite Sentinel-2 con nubes, así que puede haber huecos. No reemplaza sistemas validados ni el criterio de campo.</span></p>
+
+      <details class="paso" id="pasoUbic" open>
+        <summary><span class="num">1</span><span class="tit">Ubicación</span><span class="res" id="resUbic" data-tono="pend">Sin área</span><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg></summary>
+        <div class="cuerpo">
+          <div class="buscador">
+            <label for="buscar" class="etiqueta">Buscar lugar o coordenadas</label>
+            <div class="campo-buscar">
+              <svg class="ico lupa" aria-hidden="true"><use href="#i-buscar"/></svg>
+              <input id="buscar" type="search" role="combobox" aria-expanded="false" aria-controls="sugerencias" aria-autocomplete="list" aria-haspopup="listbox" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" placeholder="Localidad o coordenadas">
+              <button id="btnBuscar" class="ir" aria-label="Buscar lugar">Ir</button>
+            </div>
+            <ul id="sugerencias" role="listbox" aria-label="Sugerencias de lugares" hidden></ul>
+            <p id="sugEstado" class="solo-lector" role="status" aria-live="polite"></p>
+          </div>
+          <div class="grid">
+            <button id="btnGps"><svg class="ico" aria-hidden="true"><use href="#i-gps"/></svg>Mi ubicación</button>
+            <button id="btnArea">Cargar esta vista</button>
+          </div>
+          <button id="btnAjustar" class="sec">Ajustar vista a la zona</button>
+          <p id="lugar" class="ayuda"></p>
+          <p id="areaEstado" class="ayuda" aria-live="polite"></p>
+        </div>
+      </details>
+
+      <details class="paso extra" id="pasoSat">
+        <summary><span class="num"><svg class="ico" aria-hidden="true"><use href="#i-sat"/></svg></span><span class="tit">Satélite Sentinel-2 <em>opcional</em></span><span class="res" id="resSat" data-tono="pend">Sin credenciales</span><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg></summary>
+        <div class="cuerpo">
+          <p class="ayuda">Con tus credenciales de Copernicus el simulador detecta agua, suelo desnudo y vegetación desde el satélite. Creá un cliente OAuth en el Dashboard de Sentinel Hub (Ajustes de usuario, Clientes OAuth) y pegá su ID, que empieza con <code>sh-</code>, y su secreto. Quedan solo en este navegador.</p>
+          <label>ID de cliente <input id="shId" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sh-…"></label>
+          <label>Secreto del cliente <input id="shSec" type="password" autocomplete="off"></label>
+          <div class="grid">
+            <button id="shGuardar" class="primario">Guardar y probar</button>
+            <button id="shBorrar">Borrar</button>
+          </div>
+          <button id="shDiag" class="sec">Diagnosticar conexión</button>
+          <details class="avanzado">
+            <summary>Opciones avanzadas</summary>
+            <label>Puente propio (opcional) <input id="shProxy" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://mi-puente.workers.dev"></label>
+            <p class="ayuda">Solo si el diagnóstico indica que Copernicus bloquea el pedido desde el navegador (CORS). Se publica con el archivo <code>puente/worker.js</code>.</p>
+          </details>
+          <div id="shEstado" class="estado" aria-live="polite"></div>
+        </div>
+      </details>
+
+      <details class="paso" id="pasoFocos" open>
+        <summary><span class="num">2</span><span class="tit">Focos de fuego</span><span class="res" id="resFocos" data-tono="pend">Sin focos</span><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg></summary>
+        <div class="cuerpo">
+          <p id="escenario" class="ayuda"></p>
+          <div id="focos"></div>
+          <div class="grid">
+            <button id="btnAdd"><svg class="ico" aria-hidden="true"><use href="#i-llama"/></svg>Añadir foco</button>
+            <button id="btnPav">Ver salto de pavesas</button>
+          </div>
+          <p id="ayuda" class="ayuda" aria-live="polite"></p>
+          <button id="btnLimpiar" class="peligro">Limpiar escenario</button>
+        </div>
+      </details>
+
+      <details class="paso" id="pasoViento">
+        <summary><span class="num">3</span><span class="tit">Horizonte y viento de respaldo</span><span class="res" id="resViento" data-tono="ok">3 h</span><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg></summary>
+        <div class="cuerpo" id="params">
+          <label>Horizonte de la simulación (máximo 12 h)
+            <select id="horizonte">
+              <option value="1">1 hora</option>
+              <option value="2">2 horas</option>
+              <option value="3" selected>3 horas</option>
+              <option value="6">6 horas</option>
+              <option value="12">12 horas</option>
+            </select></label>
+          <p class="ayuda">Cada foco usa su propio pronóstico horario. Estos controles solo valen si un foco no tiene pronóstico.</p>
+          <label class="rango">Dirección del viento (de donde sopla) <b id="dirTxt"></b>
+            <input type="range" id="dir" min="0" max="359" step="1" value="295"></label>
+          <label class="rango">Velocidad del viento <b id="vTxt"></b>
+            <input type="range" id="viento" min="0" max="100" step="1" value="38"></label>
+          <label class="rango">Ráfagas <b id="rafTxt"></b>
+            <input type="range" id="raf" min="0" max="150" step="1" value="52"></label>
+          <label class="rango">Humedad del combustible <b id="humTxt"></b>
+            <input type="range" id="hum" min="3" max="40" step="1" value="8"></label>
+        </div>
+      </details>
+
+      <details class="paso" id="pasoCf">
+        <summary><span class="num">4</span><span class="tit">Cortafuegos</span><span class="res" id="resCf" data-tono="pend">Sin trazos</span><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg></summary>
+        <div class="cuerpo">
+          <button id="cfBtn">Dibujar cortafuego</button>
+          <div id="cfEdit" hidden>
+            <label>Ancho del trazo (m) <input id="cfAncho" type="number" inputmode="numeric" min="1" max="60" step="1" value="8"></label>
+            <div class="grid">
+              <button id="cfCancelar">Descartar</button>
+              <button id="cfTerminar" class="primario">Terminar trazo</button>
+            </div>
+          </div>
+          <ul id="cfLista" class="lista"><li class="ayuda">Sin cortafuegos.</li></ul>
+        </div>
+      </details>
+
+      <details class="paso" id="pasoSim" open>
+        <summary><span class="num">5</span><span class="tit">Diagnóstico</span><span class="res" id="resSim" data-tono="pend">Pendiente</span><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg></summary>
+        <div class="cuerpo">
+          <div id="diag" class="diag" aria-live="polite"></div>
+          <div class="grid">
+            <button id="btnGeo">Exportar GeoJSON</button>
+            <button id="btnKml">Exportar KML</button>
+          </div>
+          <button id="btn3d" class="sec">Abrir vista 3D</button>
+        </div>
+      </details>
+
+      <details class="paso extra" id="pasoCapas">
+        <summary><span class="num"><svg class="ico" aria-hidden="true"><use href="#i-panel"/></svg></span><span class="tit">Capas y mapa base</span><span class="res"></span><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg></summary>
+        <div class="cuerpo">
+          <fieldset>
+            <legend>Capas del terreno</legend>
+            <label class="linea"><input type="checkbox" data-capa="iso"> Isócronas por hora y flechas de avance</label>
+            <label class="linea"><input type="checkbox" data-capa="lad"> Laderas críticas (pendiente mayor a 25°)</label>
+            <label class="linea"><input type="checkbox" data-capa="sol"> Orientación solar (aspecto)</label>
+            <label class="linea"><input type="checkbox" data-capa="comb"> Coberturas (satélite y OpenStreetMap)</label>
+            <label class="linea"><input type="checkbox" data-capa="pav"> Probabilidad de salto de pavesas</label>
+          </fieldset>
+          <fieldset>
+            <legend>Mapa base</legend>
+            <label class="linea"><input type="radio" name="base" value="topo" checked> Relieve (OpenTopoMap)</label>
+            <label class="linea"><input type="radio" name="base" value="osm"> Calles (OpenStreetMap)</label>
+          </fieldset>
+        </div>
+      </details>
+    </div>
+
+    <div class="barra-sim">
+      <button id="btnSim" class="sim" data-estado="pendiente"><svg class="ico" aria-hidden="true"><use href="#i-llama"/></svg><span>Iniciar simulación</span></button>
+      <p id="estadoSim" class="ayuda" aria-live="polite"></p>
+    </div>
+  </aside>
+
+  <div id="mapa" role="application" aria-label="Mapa de simulación"></div>
+
+  <div id="info" class="caja"><div id="infoTxt"></div><div id="cur"></div></div>
+  <div id="leyenda" class="caja">
+    <button id="btnLeyenda" aria-expanded="true" aria-controls="leyendaCuerpo"><span>Simbología</span><svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
+    <div id="leyendaCuerpo"></div>
+  </div>
+</main>
+<div id="aviso" role="status"></div>
+
+<div id="vista3d" hidden>
+  <div id="mapa3d" aria-label="Vista 3D del escenario"></div>
+  <div id="ctl3d" class="caja">
+    <div class="cruz">
+      <span></span><button data-ac="arriba" aria-label="Mover la vista arriba">▲</button><span></span>
+      <button data-ac="izq" aria-label="Mover la vista a la izquierda">◀</button>
+      <button data-ac="reset" aria-label="Restablecer la vista">⌂</button>
+      <button data-ac="der" aria-label="Mover la vista a la derecha">▶</button>
+      <span></span><button data-ac="abajo" aria-label="Mover la vista abajo">▼</button><span></span>
+    </div>
+    <div class="fila"><button data-ac="giro-">⟲ Girar</button><button data-ac="giro+">Girar ⟳</button></div>
+    <div class="fila"><button data-ac="incl+">Inclinar ↑</button><button data-ac="incl-">Inclinar ↓</button></div>
+    <div class="fila"><button data-ac="zoom-" aria-label="Alejar">−</button><button data-ac="zoom+" aria-label="Acercar">+</button></div>
+    <label class="linea"><input type="checkbox" id="terreno3d" checked> Relieve 3D</label>
+    <button id="btnCerrar3d" class="primario">Cerrar vista 3D</button>
+    <p class="ayuda">Teclas: W A S D mover · Q E girar · R F inclinar · + − zoom · 0 restablecer · Esc cerrar</p>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@turf/turf@6.5.0/turf.min.js"></script>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+{
+  "name": "Simulador de propagación multifoco",
+  "short_name": "Simulador fuego",
+  "description": "Simulación offline de propagación de incendios multifoco para planificación y capacitación",
+  "lang": "es-AR",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#173d2e",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
